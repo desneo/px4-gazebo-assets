@@ -112,6 +112,12 @@ cmake -S models/gimbals/aisheng-ASD-2-075-DD0/controller \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build models/gimbals/aisheng-ASD-2-075-DD0/controller/build -j4
 
+# 单独启动地面站（网关与视频服务需已启动）
+bash models/gimbals/aisheng-ASD-2-075-DD0/ground_station/run.sh
+
+# 查看地面站参数
+bash models/gimbals/aisheng-ASD-2-075-DD0/ground_station/run.sh --help
+
 # 完整演示：Gazebo GUI + 二进制网关 + 单路 RTSP + 上位机
 bash models/gimbals/aisheng-ASD-2-075-DD0/tests/run_demo.sh
 
@@ -140,6 +146,8 @@ bash models/gimbals/aisheng-ASD-2-075-DD0/tests/run_los25.sh
 
 `ground_station/config.ini` 的 `control_port=8001` 是地面站的控制目的端口，`run_demo.sh` 启动的网关跟随该值；地面站本地端口自动分配。`[forward]` 保存报文面板默认目的地址，也可用 `--forward-host`、`--forward-port` 指定，点击发送按钮后才转发。命令行参数优先于配置文件。02 场景按组合机型选择桥：`rocket_aisheng_seeker` 使用专用 `aisheng_udp_bridge`，`rocket_two_axis_pod` 使用自身 `dyt_udp_bridge`。
 
+`ground_station/run.sh` 自动使用仓库根目录的 `.venv-linux/bin/python`，无需手动激活虚拟环境；也可用 `AISHENG_PYTHON` 指定其他已安装依赖的 Python 路径。进入 `ground_station` 目录后可直接执行 `./run.sh` 或 `./run.sh --help`。所有参数原样传给 `main.py`，相对配置和截图路径按调用时的工作目录解析。完整演示同样通过此入口启动地面站。
+
 `ground_station/stop.sh` 仅匹配当前用户、本模型路径的 Python 地面站进程，支持 `--dry-run` 查看将停止的 PID。通过 `run_demo.sh` 启动时，关闭地面站后仿真、网关和视频服务继续运行；在原启动终端按 `Ctrl+C` 停止整套演示。
 
 上位机界面参考两轴吊舱地面站：视频下方是命令按钮、yaw/pitch 输入框和虚拟摇杆，视频左上角显示中文遥测，右上角是艾晟报文转发面板。
@@ -158,7 +166,7 @@ bash models/gimbals/aisheng-ASD-2-075-DD0/tests/run_los25.sh
 无界面自检（需要网关和 Gazebo 已启动）：
 
 ```bash
-.venv-linux/bin/python models/gimbals/aisheng-ASD-2-075-DD0/ground_station/main.py \
+bash models/gimbals/aisheng-ASD-2-075-DD0/ground_station/run.sh \
   --selftest 5
 ```
 
@@ -167,7 +175,7 @@ bash models/gimbals/aisheng-ASD-2-075-DD0/tests/run_los25.sh
 上位机默认读取 `ground_station/config.ini`，命令行参数可覆盖。保存当前连接/视频/镜头配置：
 
 ```bash
-.venv-linux/bin/python models/gimbals/aisheng-ASD-2-075-DD0/ground_station/main.py \
+bash models/gimbals/aisheng-ASD-2-075-DD0/ground_station/run.sh \
   --host 127.0.0.1 --control-port 8001 --save-config
 ```
 
@@ -240,6 +248,7 @@ export GZ_PARTITION=<启动脚本打印的分区>
 - `gateway/video_tx.py`：Gazebo 图像 → NVENC H.264 → 内部 RTP。
 - `gateway/rtsp_server.py`：内部 RTP → 固定 RTSP URL（广角/长焦共用）。
 - `ground_station/main.py`：单路 RTSP、中文遥测、双击锁定、自动锁定、命令按钮、虚拟摇杆、指定角输入框、艾晟报文转发和无界面自检。
+- `ground_station/run.sh`：自动选择项目 Python 虚拟环境的地面站启动入口，支持全部命令行参数。
 - `ground_station/config.ini`：上位机网络、RTSP URL、JSON 遥测端口、启动镜头和镜头切换开关配置。
 - `tests/run_demo.sh`：完整演示入口。
 - `tests/run_preview.sh`：仅外观/转动预览入口。

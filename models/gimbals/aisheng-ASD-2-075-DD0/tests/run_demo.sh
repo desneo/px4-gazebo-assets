@@ -88,7 +88,7 @@ echo "网关 pid=$GATEWAY_PID；日志：$RUNDIR/gateway.log"
 sleep 3
 gcs_args=(--rtsp-url "rtsp://127.0.0.1:8554/aisheng_seeker" --control-port "$CONTROL_PORT")
 [[ -n "$SNAPSHOT" ]] && gcs_args+=(--snapshot "$SNAPSHOT")
-"$PYTHON" "$MODEL_DIR/ground_station/main.py" "${gcs_args[@]}" >"$RUNDIR/gcs.log" 2>&1 &
+AISHENG_PYTHON="$PYTHON" bash "$MODEL_DIR/ground_station/run.sh" "${gcs_args[@]}" >"$RUNDIR/gcs.log" 2>&1 &
 GCS_PID=$!
 echo "上位机 pid=$GCS_PID；日志：$RUNDIR/gcs.log"
 if [[ "$MOVE" -eq 1 ]]; then

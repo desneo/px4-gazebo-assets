@@ -30,7 +30,8 @@ from ground_station.configuration import (parse_arguments, resolve_configuration
     station_preferences, client_manifest_path)
 from common.protocol import quantize
 from ground_station.binary_client import BinaryClient
-from ground_station.telemetry_forward import TelemetryForwarder, ForwardInputs, endpoint, save_destination
+from ground_station.telemetry_forward import (BinaryTelemetryForwarder, TelemetryForwarder,
+    ForwardInputs, endpoint, save_destination)
 from ground_station.diagnostics import DiagnosticSubscriber, DisabledDiagnostics
 from ground_station.stamp import decode_stamp_from_bgr
 from ground_station.packet_rate import PacketRate
@@ -263,7 +264,9 @@ class GroundStation:
                                  local_bind=preferences.get('local_bind'),local_port=preferences.get('local_port',0))
         self.manual = ManualController(self.tele, self.max_rate)
         self.forwarder = TelemetryForwarder(max_age_s=cfg['network']['telemetry_max_age_s'])
-        self.tele.on_telemetry = self.forwarder.offer
+        self.binary_forwarder = BinaryTelemetryForwarder(
+            max_age_s=cfg['network']['telemetry_max_age_s'])
+        self.tele.on_telemetry = self._offer_telemetry
         session=getattr(args,'resolved_session',None)
         self.diagnostics=(DiagnosticSubscriber(cfg['config_hash'],
             topic=session['diagnostics_topic'],model_name=session['model'])
@@ -273,7 +276,11 @@ class GroundStation:
               f"RTSP {rtsp_url(cfg)}",flush=True)
         self.forward_inputs = ForwardInputs(preferences['forward_ip'], preferences['forward_port'])
         self.forward_note = '未发送'
+        self.binary_forward_inputs = ForwardInputs(
+            preferences['binary_forward_ip'], preferences['binary_forward_port'])
+        self.binary_forward_note = '未发送'
         self._forward_pointer = self._forward_pressed = False
+        self._forward_binary = False
         self.pipeline = self.sink = self.decoder = None
         self.lock = threading.Lock()
         self.latest_frame = None
@@ -568,13 +575,18 @@ class GroundStation:
         else:
             self._refresh_joystick()
 
-    def _forward_geometry(self):
+    def _offer_telemetry(self, sample):
+        self.forwarder.offer(sample)
+        self.binary_forwarder.offer(sample)
+
+    def _forward_geometry(self, binary=False):
         width = min(416, max(300, self.display_size[0] - 16))
         x = max(8, self.display_size[0] - width - 12)
         ip_width = width - 232
-        return {"ip": (x, 92, ip_width, 32),
-                "port": (x + ip_width + 6, 92, 64, 32),
-                "toggle": (x + ip_width + 76, 92, 156, 32)}
+        y = 158 if binary else 92
+        return {"ip": (x, y, ip_width, 32),
+                "port": (x + ip_width + 6, y, 64, 32),
+                "toggle": (x + ip_width + 76, y, 156, 32)}
 
     @staticmethod
     def _inside(rect, x, y):
@@ -583,103 +595,148 @@ class GroundStation:
     def _forward_mouse(self, event, x, y):
         if not hasattr(self, "forward_inputs"):
             return False
-        geometry = self._forward_geometry()
+        controls = []
+        for binary in (False, True):
+            geometry = self._forward_geometry(binary)
+            hit = next((name for name, rect in geometry.items()
+                        if self._inside(rect, x, y)), None)
+            if hit is not None:
+                controls.append((binary, geometry, hit))
         if event == cv2.EVENT_LBUTTONDOWN:
-            hit = next((name for name, rect in geometry.items() if self._inside(rect, x, y)), None)
-            self.forward_inputs.focus = None
-            if hit is None:
+            self.forward_inputs.focus = self.binary_forward_inputs.focus = None
+            if not controls:
                 return False
+            binary, _geometry, hit = controls[0]
             self._release_joystick()
             self._forward_pointer = True
+            self._forward_binary = binary
             self._forward_pressed = hit == "toggle"
             if hit in ("ip", "port"):
-                self._pause_forward_for_edit()
-                self.forward_inputs.activate(hit)
+                self._pause_forward_for_edit(binary)
+                (self.binary_forward_inputs if binary else self.forward_inputs).activate(hit)
             return True
         if event == cv2.EVENT_LBUTTONUP and self._forward_pointer:
             self._forward_pointer = False
             pressed, self._forward_pressed = self._forward_pressed, False
+            binary = self._forward_binary
+            geometry = self._forward_geometry(binary)
             if pressed and self._inside(geometry["toggle"], x, y):
-                self._toggle_forward()
+                self._toggle_forward(binary)
             return True
         return event == cv2.EVENT_MOUSEMOVE and self._forward_pointer
 
-    def _pause_forward_for_edit(self):
-        if self.forwarder.snapshot()["active"]:
-            self.forwarder.stop()
-            self.forward_note = "已暂停，修改后点击发送"
+    def _pause_forward_for_edit(self, binary=False):
+        forwarder = self.binary_forwarder if binary else self.forwarder
+        if forwarder.snapshot()["active"]:
+            forwarder.stop()
+            if binary:
+                self.binary_forward_note = "已暂停，修改后点击发送"
+            else:
+                self.forward_note = "已暂停，修改后点击发送"
 
     def _handle_forward_key(self, key):
-        inputs = getattr(self, "forward_inputs", None)
+        inputs = (self.forward_inputs if getattr(self.forward_inputs, 'focus', None) is not None
+                  else self.binary_forward_inputs)
+        binary = inputs is self.binary_forward_inputs
         if inputs is not None and inputs.focus is not None and key not in (-1, 0):
-            self._pause_forward_for_edit()
+            self._pause_forward_for_edit(binary)
         return inputs.key(key) if inputs is not None else False
 
-    def _toggle_forward(self):
-        self.forward_inputs.focus = None
-        if self.forwarder.snapshot()["active"]:
-            self.forwarder.stop()
-            self.forward_note = "已停止发送"
+    def _toggle_forward(self, binary=False):
+        inputs = self.binary_forward_inputs if binary else self.forward_inputs
+        forwarder = self.binary_forwarder if binary else self.forwarder
+        inputs.focus = None
+        if forwarder.snapshot()["active"]:
+            forwarder.stop()
+            if binary:
+                self.binary_forward_note = "已停止发送"
+            else:
+                self.forward_note = "已停止发送"
             return
         try:
             if not self.tele.stats()["connected"]:
                 raise ValueError("请等待有效中科二进制遥测")
-            ip, port = endpoint(self.forward_inputs.values["ip"], self.forward_inputs.values["port"])
+            ip, port = endpoint(inputs.values["ip"], inputs.values["port"])
             if (ip, port) == self.tele.peer:
                 raise ValueError("接收端不能是吊舱网关控制端口")
-            self.forwarder.start(ip, port)
-            self.forward_inputs.values.update(ip=ip, port=str(port))
-            self.preferences.update(forward_ip=ip, forward_port=port)
-            self.forward_note = "等待新遥测"
+            forwarder.start(ip, port)
+            inputs.values.update(ip=ip, port=str(port))
+            prefix = 'binary_forward' if binary else 'forward'
+            self.preferences.update({prefix + '_ip': ip, prefix + '_port': port})
+            if binary:
+                self.binary_forward_note = "等待新遥测"
+            else:
+                self.forward_note = "等待新遥测"
             try:
                 if getattr(self.args,'save_preferences',True):
-                    save_destination(self.args.station_config, ip, port)
+                    save_destination(self.args.station_config, ip, port, section=prefix)
             except (OSError, ValueError) as exc:
-                self.forward_note = "已发送；地址保存失败"
-                print(f"[forward] 地址保存失败: {exc}", flush=True)
+                if binary:
+                    self.binary_forward_note = "已发送；地址保存失败"
+                else:
+                    self.forward_note = "已发送；地址保存失败"
+                print(f"[{prefix}] 地址保存失败: {exc}", flush=True)
         except (ValueError, OSError) as exc:
-            self.forward_note = str(exc)
+            if binary:
+                self.binary_forward_note = str(exc)
+            else:
+                self.forward_note = str(exc)
 
     def _draw_forward_panel(self, disp):
         if not hasattr(self, "forward_inputs"):
             return
-        geometry = self._forward_geometry()
-        status = self.forwarder.snapshot()
-        for name, rect in geometry.items():
-            x, y, width, height = rect
-            active = self.forward_inputs.focus == name
-            bg = (0, 110, 0) if name == "toggle" and status["active"] else (35, 35, 35)
-            cv2.rectangle(disp, (x, y), (x + width, y + height), bg, -1)
-            cv2.rectangle(disp, (x, y), (x + width, y + height),
-                          (0, 230, 255) if active else (190, 190, 190), 1)
-            if name != "toggle":
-                value = self.forward_inputs.values[name]
-                visible = value[-max(5, (width - 12) // 10):]
-                color = (0, 230, 255) if active and self.forward_inputs.selected else (255, 255, 255)
-                cv2.putText(disp, visible + ("|" if active and not self.forward_inputs.selected else ""),
-                            (x + 5, y + 22), cv2.FONT_HERSHEY_SIMPLEX, .5, color, 1, cv2.LINE_AA)
-        x = geometry["ip"][0]
-        note = status["error"] or (f"发送中 {status['sent']} 包" if status["active"] and status["sent"] else self.forward_note)
-        if status["active"] and self.forward_note == "已发送；地址保存失败":
-            note = self.forward_note
-        if status["active"] and not self.tele.stats()["connected"]:
-            note = "等待有效新遥测"
-        labels = [(geometry["toggle"][0] + 8, 94,
-                   "停止发送" if status["active"] else "发送中科报文"),
-                  (x, 130, note)]
-        # 只绘制小区域，避免覆盖左侧姿态和脱靶量文字。
+        labels = []
+        statuses = []
+        for binary in (False, True):
+            geometry = self._forward_geometry(binary)
+            forwarder = self.binary_forwarder if binary else self.forwarder
+            inputs = self.binary_forward_inputs if binary else self.forward_inputs
+            forward_note = self.binary_forward_note if binary else self.forward_note
+            status = forwarder.snapshot()
+            statuses.append(status)
+            for name, rect in geometry.items():
+                x, y, width, height = rect
+                active = inputs.focus == name
+                bg = (0, 110, 0) if name == "toggle" and status["active"] else (35, 35, 35)
+                cv2.rectangle(disp, (x, y), (x + width, y + height), bg, -1)
+                cv2.rectangle(disp, (x, y), (x + width, y + height),
+                              (0, 230, 255) if active else (190, 190, 190), 1)
+                if name != "toggle":
+                    value = inputs.values[name]
+                    visible = value[-max(5, (width - 12) // 10):]
+                    color = ((0, 230, 255) if active and inputs.selected
+                             else (255, 255, 255))
+                    cv2.putText(disp, visible + ("|" if active and not inputs.selected else ""),
+                                (x + 5, y + 22), cv2.FONT_HERSHEY_SIMPLEX,
+                                .5, color, 1, cv2.LINE_AA)
+            x = geometry["ip"][0]
+            note = status["error"] or (f"发送中 {status['sent']} 包，丢弃 {status['dropped']} 包"
+                if status["active"] and status["sent"] else forward_note)
+            if status["active"] and forward_note == "已发送；地址保存失败":
+                note = forward_note
+            if status["active"] and not self.tele.stats()["connected"]:
+                note = "等待有效新遥测"
+            labels.extend([(geometry["toggle"][0] + 8, geometry["toggle"][1] + 2,
+                            "停止发送" if status["active"] else
+                            ("发送二进制报文" if binary else "发送中科报文")),
+                           (x, geometry["ip"][1] + 36, note)])
+        x = self._forward_geometry()['ip'][0]
+        # 只绘制右上区域，避免覆盖左侧姿态和脱靶量文字。
         if self.font is not None:
-            pil = Image.fromarray(cv2.cvtColor(disp[64:159, x:], cv2.COLOR_BGR2RGB))
+            pil = Image.fromarray(cv2.cvtColor(disp[64:225, x:], cv2.COLOR_BGR2RGB))
             painter = ImageDraw.Draw(pil)
             small_font = self.font.font_variant(size=18)
             for px, py, label in labels:
                 painter.text((px - x, py - 64), label, font=small_font,
-                             fill=(255, 150, 60) if status["error"] else (245, 245, 245))
-            disp[64:159, x:] = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
+                             fill=(245, 245, 245))
+            disp[64:225, x:] = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
         else:
-            rect = geometry["toggle"]
-            cv2.putText(disp, "STOP" if status["active"] else "SEND", (rect[0]+12, 114), cv2.FONT_HERSHEY_SIMPLEX, .5, (255,255,255), 1)
-        self._draw_rate_panel(disp, status)
+            for binary, status in zip((False, True), statuses):
+                rect = self._forward_geometry(binary)["toggle"]
+                cv2.putText(disp, "STOP" if status["active"] else "SEND",
+                            (rect[0]+12, rect[1]+22), cv2.FONT_HERSHEY_SIMPLEX,
+                            .5, (255,255,255), 1)
+        self._draw_rate_panel(disp, statuses[0], statuses[1])
 
     def _text(self, image, text, x, y, *, size=18, color=(230, 230, 230), max_width=None):
         if self.font is None:
@@ -698,14 +755,18 @@ class GroundStation:
                      stroke_width=1, stroke_fill=(12,12,12))
         image[:] = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
 
-    def _draw_rate_panel(self, image, forward):
+    def _draw_rate_panel(self, image, forward, binary_forward):
         stats = self.tele.stats()
         x = self._forward_geometry()['ip'][0]
         target = self.cfg['network']['telemetry_hz']
         receive = '预热' if stats['warming_up'] else f"{stats['receive_hz']:.1f}"
         send = '预热' if forward['warming_up'] else f"{forward['send_hz']:.1f}"
-        self._text(image, f'目标 {target:g} Hz | 二进制接收 {receive} Hz', x, 161, size=15)
-        self._text(image, f'中科 JSON 发送 {send} Hz | 丢弃 {forward["dropped"]}', x, 183, size=15)
+        binary_send = ('预热' if binary_forward['warming_up']
+                       else f"{binary_forward['send_hz']:.1f}")
+        self._text(image, f'目标 {target:g} Hz | 二进制接收 {receive} Hz', x, 225, size=15)
+        self._text(image, f'JSON {send} Hz / 丢 {forward["dropped"]} | '
+                   f'二进制 {binary_send} Hz / 丢 {binary_forward["dropped"]}',
+                   x, 247, size=15)
 
     def draw(self, frame, sample):
         dw, dh = self.display_size
@@ -861,6 +922,7 @@ class GroundStation:
         self.manual.stop()
         self.tele.stop()
         self.forwarder.close()
+        self.binary_forwarder.close()
         self.diagnostics.close()
         self.pointer_guard.close()
         if self.pipeline is not None:

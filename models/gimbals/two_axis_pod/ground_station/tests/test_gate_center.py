@@ -13,14 +13,13 @@ from test_forward import telemetry
 from test_joystick import GroundStation
 
 
-# 当前既有16字段值，新增框中心不改变这些字段的数值、类型或有效性条件。
+# 当前既有13字段值，框中心不改变这些字段的数值、类型或有效性条件。
 EXISTING_FIELDS = {
     'track_status': 1, 'pitch_angle': -56.37, 'yaw_angle': 12.34,
     'pitch_misalignment': .5, 'yaw_misalignment': -.25,
     'tracking_confidence': 25.5, 'target_confidence': .8,
     'gyro_pitch_rate': -1.23, 'gyro_yaw_rate': 2.34,
     'pitch_los_rate': 4.5, 'yaw_los_rate': -6.25,
-    'los_omega_n': 7.125, 'los_omega_e': -28.5, 'los_omega_d': 32.75,
     'tracking_gate_w': 50., 'tracking_gate_h': 40.,
 }
 
@@ -68,9 +67,9 @@ class GateCenterTests(unittest.TestCase):
         self.assertEqual((packet['gate_x'], packet['gate_y']), (16, 10))
         self.assertEqual(GroundStation._gate_center_line(source, True), '跟踪框中心 px: X 16  Y 10')
 
-    def test_all_existing_sixteen_fields_remain_identical_with_integer_center_added(self):
+    def test_all_existing_thirteen_fields_remain_identical_with_integer_center_added(self):
         packet = aisheng_message(telemetry())
-        self.assertEqual(len(packet), 18)
+        self.assertEqual(len(packet), 15)
         self.assertEqual(old_fields(packet), EXISTING_FIELDS)
         self.assertEqual({key: type(value) for key, value in old_fields(packet).items()},
                          {key: type(value) for key, value in EXISTING_FIELDS.items()})
@@ -156,7 +155,7 @@ class GateCenterUdpTests(unittest.TestCase):
         source['target']['box_px'] = [2., 4., 1., 1.]
         self.forward.offer(json.dumps(source).encode())
         packet = json.loads(self.receiver.recv(8192))
-        self.assertEqual(len(packet), 19)
+        self.assertEqual(len(packet), 16)
         self.assertEqual((packet['gate_x'], packet['gate_y']), (3, 5))
         self.assertIs(type(packet['gate_x']), int)
         self.assertIn('X 3  Y 5', GroundStation._gate_center_line(source, True))

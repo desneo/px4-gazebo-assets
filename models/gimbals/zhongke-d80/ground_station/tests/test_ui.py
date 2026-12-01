@@ -26,9 +26,15 @@ class UiTest(unittest.TestCase):
         self.ui.display_size=(960,540)
         self.ui.last_frame_mono=time.monotonic()
         self.ui.forward_inputs=ForwardInputs('127.0.0.1',9000)
+        self.ui.binary_forward_inputs=ForwardInputs('127.0.0.1',9001)
         self.ui._forward_pointer=self.ui._forward_pressed=False
+        self.ui._forward_binary=False
         self.ui.forwarder=Mock()
         self.ui.forwarder.snapshot.return_value={'active':True}
+        self.ui.binary_forwarder=Mock()
+        self.ui.binary_forwarder.snapshot.return_value={'active':False}
+        self.ui.forward_note='未发送'
+        self.ui.binary_forward_note='未发送'
         self.ui.buttons=[]
         self.ui.joystick=None
         self.ui.joystick_values=(0,0)

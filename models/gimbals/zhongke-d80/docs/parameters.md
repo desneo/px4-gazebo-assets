@@ -126,4 +126,5 @@ SDF `lens/intrinsics`、CameraInfo和真实位置投影共用派生 `fx/fy/cx/cy
 | `video.window_title` | 中科 D80 地面站 | 窗口标题及焦点检查身份 |
 | `video.font_path` | /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc | 中文字体路径，优先加载该字体 |
 | `forward.ip` | 127.0.0.1 | 合法接收 IP，不能与本组件控制端点相同 |
-| `forward.port` | 9000 | 整数 1～65535；15 字段 JSON 接收端口，默认不发送 |
+| `forward.port` | 9100 | 整数 1～65535；15 字段 JSON 接收端口，默认不发送 |
+| `binary_forward.ip/port` | 127.0.0.1 / 9000 | 原始 32 字节状态帧目的地址，默认不发送 |

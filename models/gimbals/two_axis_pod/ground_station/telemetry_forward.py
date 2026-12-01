@@ -141,8 +141,6 @@ def aisheng_message(message):
         raise ValueError("缺少两轴机械姿态")
     los_rates = target_los_rates(message)
     los_pitch_rate, los_yaw_rate = los_rates if los_rates is not None else (0.0, 0.0)
-    omega = target_los_omega(message)
-    omega_n, omega_e, omega_d = omega if omega is not None else (0.0, 0.0, 0.0)
     target = valid_tracking_target(message)
     valid = target is not None
     miss = target.get("miss") if valid else {}
@@ -169,9 +167,6 @@ def aisheng_message(message):
         "gyro_yaw_rate": limited_rate(attitude["yaw"].get("vel")),
         "pitch_los_rate": limited_rate(los_pitch_rate),
         "yaw_los_rate": limited_rate(los_yaw_rate),
-        "los_omega_n": omega_n,
-        "los_omega_e": omega_e,
-        "los_omega_d": omega_d,
         "tracking_gate_w": gate_width,
         "tracking_gate_h": gate_height,
         "gate_x": gate_x,

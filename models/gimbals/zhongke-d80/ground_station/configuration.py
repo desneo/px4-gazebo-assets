@@ -51,6 +51,10 @@ def parse_arguments(argv=None):
     parser.add_argument('--udp-port',help='覆盖远端UDP端口')
     parser.add_argument('--rtsp-url',help='覆盖RTSP视频地址')
     parser.add_argument('--window-title',help='覆盖窗口标题')
+    parser.add_argument('--forward-host',help='覆盖 JSON 外发目的 IP')
+    parser.add_argument('--forward-port',help='覆盖 JSON 外发目的端口')
+    parser.add_argument('--binary-forward-host',help='覆盖原始二进制外发目的 IP')
+    parser.add_argument('--binary-forward-port',help='覆盖原始二进制外发目的端口')
     parser.add_argument('--duration',type=float,default=0,help='运行秒数，0持续运行')
     parser.add_argument('--screenshot','--snapshot',dest='screenshot',help='截图绝对路径')
     parser.add_argument('--selftest',action='store_true',help='无窗口检查UDP和NVDEC')
@@ -76,8 +80,10 @@ def station_preferences(path, overrides=None):
         with path.open(encoding='utf-8') as stream:parser.read_file(stream)
         allowed={'connection':set(DEFAULT_CONNECTION),
                  'video':{'display_scale','decoder','window_title','font_path'},
-                 'forward':{'ip','port'}}
-        if set(parser.sections())-set(allowed):raise ValueError('存在未知配置节，只允许connection/video/forward')
+                 'forward':{'ip','port'},
+                 'binary_forward':{'ip','port'}}
+        if set(parser.sections())-set(allowed):
+            raise ValueError('存在未知配置节，只允许connection/video/forward/binary_forward')
         for section in parser.sections():
             if set(parser[section])-allowed[section]:raise ValueError(f'{section}存在未知配置项')
         connection={key:parser.get('connection',key,fallback=default).strip()
@@ -101,7 +107,11 @@ def station_preferences(path, overrides=None):
         return dict(**connection,station_config=str(path),display_scale=scale,decoder=decoder,
             window_title=title,font_path=parser.get('video','font_path',fallback='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'),
             forward_ip=_ip(parser.get('forward','ip',fallback='127.0.0.1'),'JSON接收地址'),
-            forward_port=_port(parser.get('forward','port',fallback='9000'),'JSON接收端口'))
+            forward_port=_port(parser.get('forward','port',fallback='9100'),'JSON接收端口'),
+            binary_forward_ip=_ip(parser.get('binary_forward','ip',fallback='127.0.0.1'),
+                                  '二进制接收地址'),
+            binary_forward_port=_port(parser.get('binary_forward','port',fallback='9000'),
+                                      '二进制接收端口'))
     except (OSError,ValueError,configparser.Error) as exc:
         raise ValueError(f'地面站配置读取失败：{path}：{exc}') from exc
 
@@ -122,6 +132,14 @@ def resolve_configuration(args):
     overrides.update({key:getattr(args,key) for key in
         ('udp_host','udp_port','rtsp_url','window_title') if getattr(args,key,None) is not None})
     prefs=station_preferences(args.station_config,overrides)
+    if args.forward_host is not None:
+        prefs['forward_ip']=_ip(args.forward_host,'JSON接收地址')
+    if args.forward_port is not None:
+        prefs['forward_port']=_port(args.forward_port,'JSON接收端口')
+    if args.binary_forward_host is not None:
+        prefs['binary_forward_ip']=_ip(args.binary_forward_host,'二进制接收地址')
+    if args.binary_forward_port is not None:
+        prefs['binary_forward_port']=_port(args.binary_forward_port,'二进制接收端口')
     config_path=session['config_path'] if session else args.config or prefs['parameters_file']
     cfg=load_config(config_path)
     if session:

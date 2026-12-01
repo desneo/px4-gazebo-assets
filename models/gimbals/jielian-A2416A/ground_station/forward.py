@@ -1,4 +1,4 @@
-"""将每份有效104字节遥测转发为艾晟桥兼容JSON。"""
+"""将每份有效104字节遥测独立转发为 JSON 或原始二进制。"""
 from __future__ import annotations
 
 from collections import deque
@@ -12,8 +12,7 @@ from common import protocol as proto
 from ground_station.client import TelemetrySample
 
 
-# 必须与 PX4 aisheng_udp_bridge 的严格输入契约保持一致。标准帧无法提供
-# los_omega_n/e/d，因此桥接器按其既有约定将三个字段发布为 NaN。
+# JSON 外发保持现有顶层字段契约；标准协议本身不包含额外 LOS 向量字段。
 AISHENG_TELEMETRY_FIELDS = (
     "timestamp", "self_check", "work_status", "track_status",
     "pitch_angle", "yaw_angle", "gate_x", "gate_y",
@@ -54,11 +53,12 @@ def aisheng_telemetry_message(sample: TelemetrySample) -> dict:
 
 class TelemetryForwarder:
     def __init__(self, *, max_age_s: float = 1.0, queue_size: int = 64,
-                 socket_factory=socket.socket):
+                 socket_factory=socket.socket, binary: bool = False):
         if max_age_s <= 0 or queue_size <= 0:
             raise ValueError("转发有效期和队列长度必须为正")
         self.max_age_s = float(max_age_s)
         self.socket_factory = socket_factory
+        self.binary = bool(binary)
         self.queue = deque(maxlen=queue_size)
         self.lock = threading.RLock()
         self.wake = threading.Event()
@@ -70,7 +70,9 @@ class TelemetryForwarder:
         self.dropped = 0
         self.error = ""
         self.closed = False
-        self.thread = threading.Thread(target=self._run, name="a2416a-forward", daemon=True)
+        kind = "binary" if self.binary else "json"
+        self.thread = threading.Thread(target=self._run, name=f"a2416a-{kind}-forward",
+                                       daemon=True)
         self.thread.start()
 
     def start(self, ip: str, port: int):
@@ -148,8 +150,13 @@ class TelemetryForwarder:
                     self.error = "遥测样本已过期"
                 continue
             try:
-                raw = json.dumps(aisheng_telemetry_message(sample), separators=(",", ":"),
-                                 ensure_ascii=False, allow_nan=False).encode("utf-8")
+                if self.binary:
+                    # 原样发送前再次检查型号协议，不从字段重新编码。
+                    proto.decode_telemetry(sample.raw)
+                    raw = sample.raw
+                else:
+                    raw = json.dumps(aisheng_telemetry_message(sample), separators=(",", ":"),
+                                     ensure_ascii=False, allow_nan=False).encode("utf-8")
                 sock.sendto(raw, target)
                 with self.lock:
                     self.sent += 1
@@ -157,7 +164,8 @@ class TelemetryForwarder:
             except (OSError, TypeError, ValueError) as exc:
                 with self.lock:
                     self.dropped += 1
-                    self.error = f"艾晟报文发送失败：{exc}"
+                    kind = "二进制" if self.binary else "艾晟报文"
+                    self.error = f"{kind}发送失败：{exc}"
 
     def close(self):
         self.stop()
@@ -165,3 +173,8 @@ class TelemetryForwarder:
             self.closed = True
             self.wake.set()
         self.thread.join(timeout=1.0)
+
+
+class BinaryTelemetryForwarder(TelemetryForwarder):
+    def __init__(self, **kwargs):
+        super().__init__(binary=True, **kwargs)

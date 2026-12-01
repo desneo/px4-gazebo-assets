@@ -1,4 +1,4 @@
-"""逐份接收的中科二进制遥测转换为有限数值 JSON，独立线程发送。"""
+"""逐份接收的中科遥测以 JSON 或原始二进制独立线程发送。"""
 from __future__ import annotations
 
 from collections import deque
@@ -34,24 +34,27 @@ def endpoint(ip, port):
         raise ValueError('接收地址须为合法 IP，端口须在 1～65535 内') from exc
 
 
-def save_destination(path, ip, port):
+def save_destination(path, ip, port, *, section='forward'):
+    if section not in ('forward', 'binary_forward'):
+        raise ValueError('未知转发配置节')
+    section_name = section
     ip, port = endpoint(ip, port)
     path = Path(path)
     lines = path.read_text(encoding='utf-8').splitlines(keepends=True)
-    section = None
+    current_section = None
     found = set()
     for index, line in enumerate(lines):
         match = re.match(r'\s*\[([^]]+)\]', line)
         if match:
-            section = match.group(1).strip()
-        if section == 'forward':
+            current_section = match.group(1).strip()
+        if current_section == section_name:
             match = re.match(r'(\s*)(ip|port)\s*=.*', line)
             if match:
                 key = match.group(2)
                 lines[index] = f'{match.group(1)}{key} = {ip if key == "ip" else port}\n'
                 found.add(key)
     if found != {'ip', 'port'}:
-        raise ValueError('地面站配置须包含 [forward] ip 和 port')
+        raise ValueError(f'地面站配置须包含 [{section_name}] ip 和 port')
     temporary = path.with_name(path.name + '.tmp')
     temporary.write_text(''.join(lines), encoding='utf-8')
     temporary.replace(path)
@@ -75,8 +78,9 @@ def json_measurement(sample):
 
 
 class TelemetryForwarder:
-    def __init__(self, *, max_age_s=1.0):
+    def __init__(self, *, max_age_s=1.0, binary=False):
         self.max_age_s = float(max_age_s)
+        self.binary = bool(binary)
         if not math.isfinite(self.max_age_s) or self.max_age_s <= 0:
             raise ValueError('中科转发有效期须为正有限秒数')
         self._lock = threading.RLock()
@@ -90,7 +94,9 @@ class TelemetryForwarder:
         self.sent = self.dropped = 0
         self.error = ''
         self._rate = PacketRate(active=False)
-        self._thread = threading.Thread(target=self._run, name='zhongke-d80-forward', daemon=True)
+        kind = 'binary' if self.binary else 'json'
+        self._thread = threading.Thread(target=self._run,
+            name=f'zhongke-d80-{kind}-forward', daemon=True)
         self._thread.start()
 
     def start(self, ip, port):
@@ -163,15 +169,21 @@ class TelemetryForwarder:
                     continue
                 try:
                     payload = json_measurement(sample)
-                    payload['timestamp'] = time.time_ns() // 1_000_000
-                    raw = json.dumps(payload, separators=(',', ':'), allow_nan=False).encode('utf-8')
+                    if self.binary:
+                        # json_measurement 已二次校验型号协议和接收字段；原始帧不重新编码。
+                        raw = sample.raw
+                    else:
+                        payload['timestamp'] = time.time_ns() // 1_000_000
+                        raw = json.dumps(payload, separators=(',', ':'),
+                                         allow_nan=False).encode('utf-8')
                     self._socket.sendto(raw, self._target)
                     self.sent += 1
                     self._rate.record()
                     self.error = ''
                 except (ValueError, TypeError, OverflowError, OSError) as exc:
                     self.dropped += 1
-                    self.error = f'中科报文发送失败：{exc}'
+                    kind = '二进制' if self.binary else '中科报文'
+                    self.error = f'{kind}发送失败：{exc}'
 
     def close(self):
         self.stop()
@@ -179,6 +191,11 @@ class TelemetryForwarder:
             self._closed = True
             self._wake.set()
         self._thread.join(timeout=1)
+
+
+class BinaryTelemetryForwarder(TelemetryForwarder):
+    def __init__(self, **kwargs):
+        super().__init__(binary=True, **kwargs)
 
 
 class ForwardInputs:

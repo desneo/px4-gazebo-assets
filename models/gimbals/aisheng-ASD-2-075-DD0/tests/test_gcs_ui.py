@@ -149,17 +149,22 @@ class GcsUiTest(unittest.TestCase):
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         out.bind(("127.0.0.1", 0))
         out.settimeout(2.0)
-        client = GCS.TelemetryClient("127.0.0.1", gateway.getsockname()[1])
+        binary_out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        binary_out.bind(("127.0.0.1", 0))
+        binary_out.settimeout(2.0)
         station = GCS.GCS.__new__(GCS.GCS)
+        station.forwarder = GCS.TelemetryForwarder()
+        station.binary_forwarder = GCS.TelemetryForwarder(binary=True)
+        client = GCS.TelemetryClient("127.0.0.1", gateway.getsockname()[1],
+                                     on_telemetry=station._offer_telemetry)
         station.client = client
         station.forward_inputs = {"ip": "127.0.0.1", "port": str(out.getsockname()[1])}
         station.forward_focus = None
         station.forward_selected = False
-        station.forward_active = False
-        station.forward_count = 0
-        station.forward_error = ""
-        station.forward_thread = None
-        station.forward_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        station.binary_forward_inputs = {"ip": "127.0.0.1",
+                                         "port": str(binary_out.getsockname()[1])}
+        station.binary_forward_focus = None
+        station.binary_forward_selected = False
         station.running = True
         foreign = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -191,7 +196,6 @@ class GcsUiTest(unittest.TestCase):
                     break
             else:
                 self.fail("未从同一端口收到控制命令")
-            self.assertEqual(station.forward_count, 0)
             station._toggle_forward()
             payload, _ = out.recvfrom(8192)
             forwarded = json.loads(payload)
@@ -212,14 +216,21 @@ class GcsUiTest(unittest.TestCase):
             second = json.loads(payload)
             self.assertEqual(second["device_timestamp"], 998)
             self.assertGreater(second["timestamp"], expected_timestamp)
-            self.assertEqual(station.forward_count, 2)
+            self.assertEqual(station.forwarder.snapshot()["sent"], 2)
+            station._toggle_forward(binary=True)
+            gateway.sendto(binary, peer)
+            raw_forwarded, _ = binary_out.recvfrom(8192)
+            self.assertEqual(raw_forwarded, binary)
+            concurrent_json = json.loads(out.recvfrom(8192)[0])
+            self.assertEqual(concurrent_json["device_timestamp"], 997)
+            self.assertEqual(station.forwarder.snapshot()["sent"], 3)
+            self.assertEqual(station.binary_forwarder.snapshot()["sent"], 1)
         finally:
-            station.forward_active = False
-            if station.forward_thread is not None:
-                station.forward_thread.join(timeout=1.0)
-            station.forward_sock.close()
+            station.forwarder.close()
+            station.binary_forwarder.close()
             foreign.close()
             out.close()
+            binary_out.close()
             client.close()
             gateway.close()
 

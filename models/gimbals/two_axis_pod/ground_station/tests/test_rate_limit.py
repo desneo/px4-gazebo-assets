@@ -114,10 +114,10 @@ class RateLimitTests(unittest.TestCase):
                 self.assertEqual(packet["tracking_gate_w"], 0.0)
                 self.assertEqual(packet["tracking_gate_h"], 0.0)
 
-    def test_other_nine_fields_unchanged_and_format_has_eighteen_fields(self):
+    def test_other_nine_fields_unchanged_and_format_has_fifteen_fields(self):
         packet = aisheng_message(telemetry(-83.5, 67.25))
         self.assertEqual(set(packet), set(OTHER_FIELDS) | {"pitch_los_rate", "yaw_los_rate", "gyro_pitch_rate", "gyro_yaw_rate",
-                                                                 "los_omega_n", "los_omega_e", "los_omega_d", "gate_x", "gate_y"})
+                                                                 "gate_x", "gate_y"})
         self.assertEqual({key: packet[key] for key in OTHER_FIELDS}, OTHER_FIELDS)
 
     def test_source_measurement_is_not_mutated(self):
@@ -161,7 +161,7 @@ class TargetLosTests(unittest.TestCase):
         self.assertEqual((packet["pitch_los_rate"], packet["yaw_los_rate"]), (0., 0.))
         self.assertEqual((packet["gyro_pitch_rate"], packet["gyro_yaw_rate"]), (15., -16.))
         self.assertEqual({key: packet[key] for key in OTHER_FIELDS}, OTHER_FIELDS)
-        self.assertEqual(len(packet), 18)
+        self.assertEqual(len(packet), 15)
         self.assertNotIn("los_valid", packet)
 
     def test_missing_los_or_bad_reference_cannot_silently_become_zero(self):
@@ -207,66 +207,62 @@ class TargetLosTests(unittest.TestCase):
 
 
 class TargetLosOmegaTests(unittest.TestCase):
-    def test_ned_vector_is_direct_and_not_limited_or_reconstructed_from_angle_rates(self):
+    def test_internal_ned_vector_is_not_exported_to_aisheng_json(self):
         source = telemetry(88., -77.)
         source["target_los"].update(pitch_rate_dps=-66., yaw_rate_dps=55.,
                                     omega_ned_dps=[21.1256789, -222.5, 0.000000123])
         original = copy.deepcopy(source)
         packet = aisheng_message(source)
         self.assertEqual(target_los_omega(source), (21.1256789, -222.5, 0.000000123))
-        self.assertEqual([packet[f"los_omega_{axis}"] for axis in "ned"],
-                         [21.1256789, -222.5, 0.000000123])
+        self.assertEqual(len(packet), 15)
         self.assertEqual((packet["gyro_pitch_rate"], packet["gyro_yaw_rate"]), (20., -20.))
         self.assertEqual((packet["pitch_los_rate"], packet["yaw_los_rate"]), (-20., 20.))
         self.assertEqual(source, original)
 
-    def test_vertical_view_can_have_valid_vector_with_invalid_two_angle_rates(self):
+    def test_vertical_view_vector_does_not_change_two_angle_json_rates(self):
         source = telemetry()
         source["target_los"].update(valid=False, pitch_rate_dps=None, yaw_rate_dps=None,
                                     reason="vertical_singularity", omega_valid=True,
                                     omega_ned_dps=[35., -42., 0.], omega_reason="ok")
         packet = aisheng_message(source)
         self.assertEqual((packet["pitch_los_rate"], packet["yaw_los_rate"]), (0., 0.))
-        self.assertEqual([packet[f"los_omega_{axis}"] for axis in "ned"], [35., -42., 0.])
 
-    def test_explicit_invalid_vector_sends_zero_without_changing_other_thirteen_fields(self):
+    def test_vector_validity_does_not_change_aisheng_json(self):
         source = telemetry(8., -9.)
         before = aisheng_message(source)
         source["target_los"].update(omega_valid=False, omega_ned_dps=None,
                                     omega_reason="target_unbound")
         packet = aisheng_message(source)
         self.assertIsNone(target_los_omega(source))
-        self.assertEqual([packet[f"los_omega_{axis}"] for axis in "ned"], [0., 0., 0.])
-        self.assertEqual({k: v for k, v in packet.items() if not k.startswith("los_omega_")},
-                         {k: v for k, v in before.items() if not k.startswith("los_omega_")})
+        self.assertEqual(packet, before)
 
-    def test_missing_or_malformed_vector_fields_reject_packet(self):
+    def test_missing_or_malformed_vector_fields_do_not_affect_json_conversion(self):
         for key in ("omega_valid", "omega_reason", "omega_ned_dps"):
             source = telemetry()
             del source["target_los"][key]
-            with self.subTest(missing=key), self.assertRaises(ValueError):
-                aisheng_message(source)
+            with self.subTest(missing=key):
+                self.assertEqual(len(aisheng_message(source)), 15)
         for key, value in (("omega_valid", 1), ("omega_valid", "false"),
                            ("omega_reason", None), ("omega_ned_dps", None),
                            ("omega_ned_dps", [1., 2.]), ("omega_ned_dps", [1., 2., 3., 4.]),
                            ("omega_ned_dps", "1 2 3")):
             source = telemetry()
             source["target_los"][key] = value
-            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                aisheng_message(source)
+            with self.subTest(key=key, value=value):
+                self.assertEqual(len(aisheng_message(source)), 15)
         source = telemetry()
         source["target_los"]["omega_valid"] = False
-        with self.assertRaises(ValueError):
-            aisheng_message(source)
+        self.assertEqual(len(aisheng_message(source)), 15)
 
-    def test_vector_components_require_finite_float32_representable_numeric_values(self):
+    def test_internal_vector_helper_still_validates_display_values(self):
         for value in (True, None, "2", [], float("nan"), float("inf"), -float("inf"),
                       3.5e38, -3.5e38, 10**400):
             for axis in range(3):
                 source = telemetry()
                 source["target_los"]["omega_ned_dps"][axis] = value
                 with self.subTest(axis=axis, value=str(value)), self.assertRaises(ValueError):
-                    aisheng_message(source)
+                    target_los_omega(source)
+                self.assertEqual(len(aisheng_message(source)), 15)
 
 
 class RateLimitUdpTests(unittest.TestCase):
@@ -282,7 +278,7 @@ class RateLimitUdpTests(unittest.TestCase):
     def receive(self):
         return json.loads(self.receiver.recvfrom(8192)[0])
 
-    def test_actual_udp_contains_independent_limited_nineteen_field_json(self):
+    def test_actual_udp_contains_independent_limited_sixteen_field_json(self):
         for pitch, yaw in ((45.5, -37.25), (-45.5, 37.25)):
             source = telemetry(pitch, yaw)
             original = copy.deepcopy(source)
@@ -292,26 +288,25 @@ class RateLimitUdpTests(unittest.TestCase):
                 self.assertEqual(packet["gyro_pitch_rate"], 20.0 if pitch > 0 else -20.0)
                 self.assertEqual(packet["gyro_yaw_rate"], 20.0 if yaw > 0 else -20.0)
                 self.assertEqual({key: packet[key] for key in OTHER_FIELDS}, OTHER_FIELDS)
-                self.assertEqual(len(packet), 19)
+                self.assertEqual(len(packet), 16)
                 self.assertEqual(packet["pitch_los_rate"], -2.5)
                 self.assertEqual(packet["yaw_los_rate"], 3.25)
                 self.assertEqual(source, original)
         self.assertEqual(self.forwarder.snapshot()["sent"], 2)
         self.assertEqual(self.forwarder.snapshot()["dropped"], 0)
 
-    def test_actual_udp_contains_unclipped_ned_vector_and_independent_invalid_zero(self):
+    def test_internal_ned_vector_does_not_appear_in_actual_udp(self):
         source = telemetry(8., -9.)
         source["target_los"].update(valid=False, pitch_rate_dps=None, yaw_rate_dps=None,
                                     reason="vertical_singularity", omega_ned_dps=[31., -42., 0.])
         self.forwarder.offer(json.dumps(source).encode())
         packet = self.receive()
-        self.assertEqual(len(packet), 19)
-        self.assertEqual([packet[f"los_omega_{axis}"] for axis in "ned"], [31., -42., 0.])
+        self.assertEqual(len(packet), 16)
         self.assertEqual((packet["pitch_los_rate"], packet["yaw_los_rate"]), (0., 0.))
         source["target_los"].update(omega_valid=False, omega_ned_dps=None, omega_reason="no_target")
         self.forwarder.offer(json.dumps(source).encode())
         packet = self.receive()
-        self.assertEqual([packet[f"los_omega_{axis}"] for axis in "ned"], [0., 0., 0.])
+        self.assertEqual(len(packet), 16)
         self.assertEqual((packet["gyro_pitch_rate"], packet["gyro_yaw_rate"]), (8., -9.))
 
     def test_invalid_velocity_is_not_sent_and_next_valid_packet_recovers(self):

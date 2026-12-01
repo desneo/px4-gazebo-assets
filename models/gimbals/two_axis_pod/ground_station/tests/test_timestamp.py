@@ -32,7 +32,7 @@ class TimestampTests(unittest.TestCase):
         before = time.time_ns() // 1_000_000
         packet = self.receive(source)
         after = time.time_ns() // 1_000_000
-        self.assertEqual(len(packet), 19)
+        self.assertEqual(len(packet), 16)
         timestamp = packet.pop('timestamp')
         self.assertIs(type(timestamp), int)
         self.assertLessEqual(before, timestamp)

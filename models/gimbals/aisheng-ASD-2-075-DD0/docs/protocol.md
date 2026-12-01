@@ -114,19 +114,18 @@ UDP 不保证到达、顺序或唯一性。网关丢弃帧头、长度或校验�
 - 长焦有效锁定框按 1920×1080 原图判断：宽度 >500 px **或**高度 >300 px 自动切广角；等于阈值不触发。切换保留锁定模式，等待广角新帧后恢复：`sim_truth` 保留同一实体和深度基准，`csrt` 按焦距重投影 ROI 并重新建立模板。
 - 自动切广角时，网关把广角数字变焦恢复为 1×，保持手动/自动锁定意图，更新遥测第 77 字节的镜头位及变倍位，并切换同一 RTSP URL 的视频源。上位机收到镜头确认后同步显示并重建接收器。
 
-## 地面站完整 JSON 转发
+## 地面站双输出
 
-上位机直接解析收到的 104 字节标准遥测，点击报文面板按钮后转发到指定 IP/端口。字段名与类型以 PX4 `msg/DytAishengTelemetry.msg` 为准，除三个 `los_omega_*` 外共 37 项；全部项必须存在，不再按简化字段集合转发。
+上位机直接解析收到的 104 字节标准遥测。JSON 面板输出协议内 37 项；二进制面板在发送前再次检查长度、帧头和校验和，然后逐字节发送收到的原始帧，不重新编码。
 
 - `self_check/work_status/status/status2` 保留原始状态字节，`track_status` 取 `work_status` bit0。
 - `target_type/target_confidence/target_lon/target_lat/target_alt` 均为四元素数组；不存在的目标槽位按设备原报文保留。
 - `target_lon/target_lat` 保留原始 int32，单位 1e-7°；其他物理量按标准比例换算。`tracking_gate_w/h` 和 `gate_x/y` 保留标准帧整数像素值。
 - `timestamp` 是地面站收到该帧时的本机 monotonic 微秒；`device_timestamp` 是设备上电后 uint32 毫秒，保持独立。PX4 专用桥发布 uORB 时，用本机 `hrt_absolute_time()` 重新生成 `timestamp`，不混用不同设备时钟。
-- 标准帧没有 `los_omega_n/e/d`，转发 JSON 不发送；专用桥在 uORB 中将三项设为 `NaN`，表示未提供。
-- 转发使用同一帧的字段快照；每个新采样最多发送一次，最高 50 Hz，样本超过 1 s 不再发送。
-- `[forward]` 配置报文面板目的地址，命令行 `--forward-host/--forward-port` 可覆盖。默认不开始转发，需点击“发送艾晟报文”。
+- 两套输出都使用同一帧的接收样本；各自使用有界队列和线程，队满丢弃旧帧，样本超过 1 s 不再发送。
+- `[forward]` 配置 JSON 目的地址，默认 `127.0.0.1:9100`；`[binary_forward]` 配置原始帧目的地址，默认 `127.0.0.1:9000`。对应命令行参数可分别覆盖，按钮默认关闭且可同时开启。
 
-02 场景为 `rocket_aisheng_seeker` 自动启动专用 `aisheng_udp_bridge`，监听 `9000+i`（`i` 从 0 起），GCS 命令预置对应转发地址；`rocket_two_axis_pod` 继续使用原 `dyt_udp_bridge` 和原字段格式。
+二进制输出是机载自动转发链路的备用测试入口；同一次端到端测试只启用一个二进制来源。JSON 外发不进入 PX4 SITL。
 
 ## 视频
 

@@ -112,7 +112,9 @@ class FullTelemetryTest(unittest.TestCase):
             with patch("sys.argv", ["gcs", "--config", str(path)]):
                 args = GCS.parse_args()
             self.assertEqual((args.host, args.control_port), ("127.0.0.1", 8001))
-            self.assertEqual((args.forward_host, args.forward_port), ("127.0.0.1", 9000))
+            self.assertEqual((args.forward_host, args.forward_port), ("127.0.0.1", 9100))
+            self.assertEqual((args.binary_forward_host, args.binary_forward_port),
+                             ("127.0.0.1", 9000))
             self.assertFalse(hasattr(args, "telemetry_port"))
             self.assertFalse(hasattr(args, "json_telemetry_port"))
             with patch("sys.argv", ["gcs", "--config", str(path), "--forward-host",
@@ -122,7 +124,9 @@ class FullTelemetryTest(unittest.TestCase):
             saved = configparser.ConfigParser()
             saved.read(path)
             self.assertEqual(dict(saved["network"]), {"host": "127.0.0.1", "control_port": "8001"})
-            self.assertEqual(dict(saved["forward"]), {"host": "192.168.1.50", "port": "9004"})
+            self.assertEqual(dict(saved["forward"]), {"ip": "192.168.1.50", "port": "9004"})
+            self.assertEqual(dict(saved["binary_forward"]),
+                             {"ip": "127.0.0.1", "port": "9000"})
             self.assertIn("按发送按钮后才转发", path.read_text())
             with patch("sys.argv", ["gcs", "--config", str(path)]):
                 restored = GCS.parse_args()

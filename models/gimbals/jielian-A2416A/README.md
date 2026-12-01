@@ -11,7 +11,7 @@
 - `src/`：50 Hz 真值投影与单目标跟踪 Gazebo 插件。
 - `protocol/`、`gateway/`：45/104 字节二进制协议、100 Hz UDP 遥测和单客户端会话。
 - `video/`：NVENC H.264 编码、RTP/RTSP 发布、OSD 与 CLAHE。
-- `ground_station/`：视频、点选/框选、识别、自动锁定、变倍及艾晟桥兼容 JSON 转发界面。
+- `ground_station/`：视频、点选/框选、识别、自动锁定、变倍及独立 JSON/原始二进制转发界面。
 - `tests/`：模型、投影状态机、协议、网关、地面站和视频前置条件测试。
 
 ## 生成、构建与自测
@@ -66,7 +66,7 @@ bash ground_station/stop.sh --dry-run
 
 默认控制与遥测端口为 `127.0.0.1:8001`，RTSP 地址为 `rtsp://127.0.0.1:8554/jielian_a2416a`。网关和地面站启动前都会验证 NVIDIA H.264 编解码能力；没有可加载的 NVENC/`nvh264dec` 时会给出诊断并退出，不使用软件回退。编码输入强制为 NV12，输出为 H.264 High profile、byte-stream、无 B 帧的低延迟流。RTSP 服务通过常驻 RTP 接收和共享内存媒体源支持首次连接及断线重连，运行环境还需提供 GStreamer `shmsink/shmsrc`。
 
-地面站以 10 Hz 保持控制会话，离散命令连续发送三次。点击“发送艾晟报文”后，每个有效 100 Hz 二进制遥测帧都会转换为 `aisheng_udp_bridge` 可直接接收的顶层 37 字段 JSON，并发送到面板中可编辑的 IP 和 Port；再次点击“停止发送”结束转发。默认目的地址为 `127.0.0.1:9000`，启动时可用 `--forward-host`、`--forward-port` 覆盖 INI 默认值。
+地面站以 10 Hz 保持控制会话，离散命令连续发送三次。“发送艾晟报文”输出 37 字段 JSON，默认 `127.0.0.1:9100`；“发送二进制报文”在发送前复检协议并原样输出 104 字节帧，默认 `127.0.0.1:9000`。两套按钮默认关闭，可同时开启，地址、线程、有界队列、统计与错误状态相互独立；分别使用 `--forward-host/--forward-port` 和 `--binary-forward-host/--binary-forward-port` 覆盖 INI。
 
 “自动锁定”按钮会先开启识别，再开启自动锁定，初始状态下可直接使用。地面站界面不提供图像增强或 OSD 控制按钮；对应二进制协议命令和视频处理能力仍保留，供其他兼容控制端使用。
 
@@ -81,4 +81,4 @@ bash scenarios/02_rocket_two_axis_pod/start.sh \
   --aircraft-model rocket_jielian_a2416a --gui
 ```
 
-场景逐机生成地面站 INI，复用 `aisheng_udp_bridge` 接收“发送艾晟报文”输出，并把 A2416A 组合飞机加入 3 km 雷达航迹；真值目标包含场景飞机、`xiaomotuo` 和 `xiaobianfu`。当前验证结果见 [验证说明](docs/validation.md)。
+场景逐机生成地面站 INI；JSON 仅作独立外发，原始二进制输出作为机载自动转发的备用测试入口。A2416A 组合飞机加入 3 km 雷达航迹；真值目标包含场景飞机、`xiaomotuo` 和 `xiaobianfu`。当前验证结果见 [验证说明](docs/validation.md)。

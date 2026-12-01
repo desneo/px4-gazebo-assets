@@ -192,7 +192,7 @@ def telemetry_message(frame: TelemetryFrame, timestamp_us: int) -> dict:
     """按 DytAishengTelemetry.msg 导出可由标准帧获得的全部字段。
 
     timestamp 为地面站接收时的 monotonic 微秒；device_timestamp 为设备上电毫秒。
-    标准帧没有 los_omega_n/e/d，因此不输出这三个字段。
+    返回字段严格对应104字节标准帧和当前 DytAishengTelemetry 消息。
     """
     targets = telemetry_targets(frame)
     return {

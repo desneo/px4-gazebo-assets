@@ -22,6 +22,7 @@ from ground_station.configuration import load, with_forward_override
 from ground_station.controls import box_to_source, key_movement, view_to_source
 from ground_station.forward import (
     AISHENG_TELEMETRY_FIELDS,
+    BinaryTelemetryForwarder,
     aisheng_telemetry_message,
 )
 from ground_station.main import (
@@ -71,7 +72,8 @@ class GroundStationTest(unittest.TestCase):
     def test_configuration_fixes_product_video_contract(self):
         config = load(ROOT / "ground_station" / "config.ini")
         self.assertEqual(config["network"], {"host": "127.0.0.1", "port": 8001})
-        self.assertEqual(config["forward"], {"ip": "127.0.0.1", "port": 9000})
+        self.assertEqual(config["forward"], {"ip": "127.0.0.1", "port": 9100})
+        self.assertEqual(config["binary_forward"], {"ip": "127.0.0.1", "port": 9000})
         self.assertEqual(config["video"]["width"], 1920)
         self.assertEqual((config["video"]["height"], config["video"]["fps"]), (1080, 25))
 
@@ -79,14 +81,18 @@ class GroundStationTest(unittest.TestCase):
         config = load(ROOT / "ground_station" / "config.ini")
         overridden = with_forward_override(config, "127.0.0.2", 9012)
         self.assertEqual(overridden["forward"], {"ip": "127.0.0.2", "port": 9012})
-        self.assertEqual(config["forward"], {"ip": "127.0.0.1", "port": 9000})
+        self.assertEqual(config["forward"], {"ip": "127.0.0.1", "port": 9100})
         args = parse_args(["--forward-host", "127.0.0.3", "--forward-port", "9013"])
         self.assertEqual((args.forward_host, args.forward_port), ("127.0.0.3", 9013))
+        binary = with_forward_override(config, "127.0.0.4", 9014,
+                                       section="binary_forward")
+        self.assertEqual(binary["binary_forward"], {"ip": "127.0.0.4", "port": 9014})
         self.assertEqual(FORWARD_START_LABEL, "发送艾晟报文")
 
         station = object.__new__(GroundStation)
         station.forward_focus = "port"
         station.forward_selected = True
+        station.binary_forward_focus = None
         station.forward_inputs = {"ip": "127.0.0.1", "port": "9000"}
         self.assertTrue(station._handle_forward_key(ord("9")))
         self.assertEqual(station.forward_inputs["port"], "9")
@@ -249,6 +255,23 @@ class GroundStationTest(unittest.TestCase):
             endpoint("not-an-ip", 9000)
         with self.assertRaises(ValueError):
             endpoint("127.0.0.1", 0)
+
+    def test_binary_forwarder_revalidates_and_sends_exact_raw(self):
+        made = []
+        def factory(*args):
+            sock = FakeSocket(*args)
+            made.append(sock)
+            return sock
+        raw = proto.encode_telemetry(proto.TelemetryFrame(timestamp_ms=81))
+        frame = proto.decode_telemetry(raw)
+        forwarder = BinaryTelemetryForwarder(socket_factory=factory)
+        forwarder.start("127.0.0.1", 9000)
+        forwarder.offer(TelemetrySample(1, time.monotonic(), 1000, raw, frame))
+        deadline = time.monotonic() + 1.0
+        while forwarder.snapshot()["sent"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.001)
+        forwarder.close()
+        self.assertEqual(made[0].sent, [(raw, ("127.0.0.1", 9000))])
 
 
 class LifecycleTest(unittest.TestCase):

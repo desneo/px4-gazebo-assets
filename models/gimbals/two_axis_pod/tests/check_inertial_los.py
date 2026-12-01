@@ -282,7 +282,7 @@ class Fixture:
     def packet(self, telemetry):
         self.forward.offer(json.dumps(telemetry, allow_nan=False))
         packet = json.loads(self.receiver.recv(65535))
-        assert len(packet) == 19, packet
+        assert len(packet) == 16, packet
         assert type(packet["timestamp"]) is int, packet
         assert type(packet["gate_x"]) is int and type(packet["gate_y"]) is int
         assert packet['gyro_yaw_rate'] == max(-20., min(20., telemetry['attitude_deg']['yaw']['vel']))
@@ -291,9 +291,6 @@ class Fixture:
         for axis in ('yaw', 'pitch'):
             expected = max(-20., min(20., round(los[axis + '_rate_dps'], 6))) if los['valid'] else 0.
             assert abs(packet[axis + '_los_rate'] - expected) < 1e-6, packet
-        omega = los['omega_ned_dps'] if los['omega_valid'] else [0., 0., 0.]
-        for axis, expected in zip(('n', 'e', 'd'), omega):
-            assert abs(packet['los_omega_' + axis] - round(expected, 6)) < 1e-6, packet
         self.rows.append(dict(kind='udp', phase=self.label, telemetry=telemetry, packet=packet))
         return packet
 
@@ -435,8 +432,8 @@ def run(args):
         assert results[-1]['peak_raw_rate_dps'] > 20
         assert any(abs(results[-1]['representative']['packet'][axis + '_los_rate']) == 20
                    for axis in ('yaw', 'pitch'))
-        assert any(abs(results[-1]['representative']['packet']['los_omega_' + axis]) > 20
-                   for axis in ('n', 'e', 'd')), '三维向量不得按机械限速裁剪'
+        assert any(abs(value) > 20 for value in
+                   results[-1]['representative']['omega_ned_dps']), '内部三维向量不得按机械限速裁剪'
         fixture.initialize()
         fixture.label = 'vertical_vector'
         fixture.set_pose(TARGET, (CG[0], CG[1], CG[2] + 10.))
@@ -445,7 +442,7 @@ def run(args):
         packet = fixture.packet(vertical)
         assert not vertical['target_los']['valid']
         assert packet['yaw_los_rate'] == packet['pitch_los_rate'] == 0.
-        assert max(abs(packet['los_omega_' + axis]) for axis in ('n', 'e', 'd')) < .025
+        assert max(abs(value) for value in vertical['target_los']['omega_ned_dps']) < .025
         results.append(dict(label='vertical_vector', passed=True,
                             omega_valid=True, angle_rates_valid=False, packet=packet))
         fixture.label = 'pause'

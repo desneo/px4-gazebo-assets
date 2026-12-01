@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from common.runtime_types import ReceivedTelemetry
-from ground_station.telemetry_forward import TelemetryForwarder, save_destination
+from ground_station.telemetry_forward import (BinaryTelemetryForwarder,
+    TelemetryForwarder, save_destination)
 
 FIELDS = dict(status1=4, status2=8, status3=0, zoom=1.0, offset_x=-1.0,
               offset_y=1.5, frame_roll=0.0, frame_pitch=-12.34,
@@ -170,6 +171,16 @@ class ForwardTest(unittest.TestCase):
         finally:
             client.stop()
             server.close()
+
+    def test_binary_forwarder_sends_exact_raw_after_revalidation(self):
+        binary = BinaryTelemetryForwarder()
+        binary.start(*self.receiver.getsockname())
+        try:
+            item = self.sample()
+            binary.offer(item)
+            self.assertEqual(self.receiver.recvfrom(4096)[0], item.raw)
+        finally:
+            binary.close()
 
 
 if __name__ == '__main__':

@@ -47,7 +47,7 @@ class ForwardTests(unittest.TestCase):
         self.receiver.settimeout(.08)
         return data
 
-    def test_only_nineteen_raw_aisheng_fields_without_wrapper(self):
+    def test_only_sixteen_raw_aisheng_fields_without_wrapper(self):
         raw = json.dumps(telemetry(), ensure_ascii=False).encode()
         self.forwarder.offer(raw)
         with self.assertRaises(socket.timeout):
@@ -62,7 +62,6 @@ class ForwardTests(unittest.TestCase):
             "tracking_confidence": 25.5, "target_confidence": 0.8,
             "gyro_pitch_rate": -1.23, "gyro_yaw_rate": 2.34,
             "pitch_los_rate": 4.5, "yaw_los_rate": -6.25,
-            "los_omega_n": 7.125, "los_omega_e": -28.5, "los_omega_d": 32.75,
             "tracking_gate_w": 50.0, "tracking_gate_h": 40.0, "gate_x": 120, "gate_y": 215})
         self.assertEqual(self.forwarder.snapshot()["sent"], 1)
         # 没有新遥测不定时重复发送上一次状态。

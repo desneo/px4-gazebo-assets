@@ -23,7 +23,7 @@ except ImportError as exc:
 from ground_station.client import TelemetryClient
 from ground_station.configuration import DEFAULT_PATH, load, with_forward_override
 from ground_station.controls import COMMANDS, box_to_source, key_movement, view_to_source
-from ground_station.forward import TelemetryForwarder, endpoint
+from ground_station.forward import BinaryTelemetryForwarder, TelemetryForwarder, endpoint
 from video.hardware import HardwareVideoError, require_nvcodec
 from video.receiver import VideoReceiver
 
@@ -41,8 +41,9 @@ BUTTONS = (
     ("取消跟踪", "cancel"), ("变倍+", "zoom_in"), ("变倍-", "zoom_out"),
 )
 FORWARD_START_LABEL = "发送艾晟报文"
+BINARY_FORWARD_START_LABEL = "发送二进制报文"
 FORWARD_STOP_LABEL = "停止发送"
-PANEL_HEIGHT = 160
+PANEL_HEIGHT = 190
 
 
 def button_layout(width: int, video_height: int):
@@ -94,8 +95,20 @@ class GroundStation:
         self.forward_focus = None
         self.forward_selected = False
         self.forwarder = TelemetryForwarder()
+        self.binary_forward_input_rects = {
+            "ip": (7, self.height + 132, 190, 34),
+            "port": (204, self.height + 132, 92, 34),
+        }
+        self.binary_forward_rect = (303, self.height + 132, 170, 34)
+        self.binary_forward_inputs = {
+            "ip": config["binary_forward"]["ip"],
+            "port": str(config["binary_forward"]["port"]),
+        }
+        self.binary_forward_focus = None
+        self.binary_forward_selected = False
+        self.binary_forwarder = BinaryTelemetryForwarder()
         self.client = TelemetryClient(config["network"]["host"], config["network"]["port"],
-                                      on_telemetry=self.forwarder.offer)
+                                      on_telemetry=self._offer_telemetry)
         self.video = VideoReceiver(config["video"]["rtsp_url"],
                                    display_width=self.width, display_height=self.height)
         self.running = True
@@ -143,77 +156,99 @@ class GroundStation:
             self.zoom = {1: 1, 2: 1, 4: 2}[self.zoom]
         self.last_action = f"已发送：{next(label for label, name in BUTTONS if name == action)}"
 
-    def _toggle_forward(self):
-        state = self.forwarder.snapshot()
+    def _offer_telemetry(self, sample):
+        self.forwarder.offer(sample)
+        self.binary_forwarder.offer(sample)
+
+    def _toggle_forward(self, binary=False):
+        prefix = "binary_forward" if binary else "forward"
+        forwarder = self.binary_forwarder if binary else self.forwarder
+        inputs = getattr(self, prefix + "_inputs")
+        state = forwarder.snapshot()
         if state["active"]:
-            self.forwarder.stop()
-            self.last_action = "已停止发送艾晟报文"
+            forwarder.stop()
+            self.last_action = "已停止发送" + ("二进制报文" if binary else "艾晟报文")
         else:
             try:
-                target = endpoint(self.forward_inputs["ip"], self.forward_inputs["port"])
+                target = endpoint(inputs["ip"], inputs["port"])
             except ValueError as exc:
                 self.last_action = str(exc)
                 return
-            self.forward_inputs = {"ip": target[0], "port": str(target[1])}
-            self.config["forward"] = {"ip": target[0], "port": target[1]}
-            self.forwarder.start(*target)
-            self.forward_focus = None
-            self.last_action = f"艾晟报文发送至 {target[0]}:{target[1]}"
+            inputs.update(ip=target[0], port=str(target[1]))
+            self.config[prefix] = {"ip": target[0], "port": target[1]}
+            forwarder.start(*target)
+            setattr(self, prefix + "_focus", None)
+            kind = "二进制报文" if binary else "艾晟报文"
+            self.last_action = f"{kind}发送至 {target[0]}:{target[1]}"
 
     def _forward_at(self, x, y):
-        if _inside(x, y, self.forward_rect):
-            return "button"
-        for name, rect in self.forward_input_rects.items():
-            if _inside(x, y, rect):
-                return name
-        return None
+        for binary in (False, True):
+            prefix = "binary_forward" if binary else "forward"
+            if _inside(x, y, getattr(self, prefix + "_rect")):
+                return binary, "button"
+            for name, rect in getattr(self, prefix + "_input_rects").items():
+                if _inside(x, y, rect):
+                    return binary, name
+        return None, None
 
     def _handle_forward_key(self, key: int) -> bool:
-        if self.forward_focus is None:
+        prefix = ("forward" if self.forward_focus is not None else
+                  "binary_forward" if self.binary_forward_focus is not None else None)
+        if prefix is None:
             return False
+        focus_name = prefix + "_focus"
+        selected_name = prefix + "_selected"
+        inputs = getattr(self, prefix + "_inputs")
+        focus = getattr(self, focus_name)
+        binary = prefix == "binary_forward"
         if key == 27:
-            self.forward_focus = None
+            setattr(self, focus_name, None)
             return True
         if key in (10, 13):
-            self._toggle_forward()
-            self.forward_focus = None
+            self._toggle_forward(binary)
+            setattr(self, focus_name, None)
             return True
         if key == 9:
             order = ("ip", "port")
-            self.forward_focus = order[(order.index(self.forward_focus) + 1) % len(order)]
-            self.forward_selected = True
+            setattr(self, focus_name, order[(order.index(focus) + 1) % len(order)])
+            setattr(self, selected_name, True)
             return True
         if key in (8, 127):
-            text = self.forward_inputs[self.forward_focus]
-            self.forward_inputs[self.forward_focus] = text[:-1]
-            self.forward_selected = False
+            text = inputs[focus]
+            inputs[focus] = text[:-1]
+            setattr(self, selected_name, False)
             return True
-        allowed = ord(".") if self.forward_focus == "ip" else None
+        allowed = ord(".") if focus == "ip" else None
         if ord("0") <= key <= ord("9") or key == allowed:
-            if self.forward_selected:
-                self.forward_inputs[self.forward_focus] = ""
-                self.forward_selected = False
-            text = self.forward_inputs[self.forward_focus]
+            if getattr(self, selected_name):
+                inputs[focus] = ""
+                setattr(self, selected_name, False)
+            text = inputs[focus]
             if key == ord(".") and (not text or text.endswith(".")):
                 return True
-            limit = 45 if self.forward_focus == "ip" else 5
-            self.forward_inputs[self.forward_focus] = (text + chr(key))[:limit]
+            limit = 45 if focus == "ip" else 5
+            inputs[focus] = (text + chr(key))[:limit]
         return True
 
     def _mouse(self, event, x, y, flags, _param):
         if event == cv2.EVENT_LBUTTONDOWN:
-            forward_control = self._forward_at(x, y)
+            binary, forward_control = self._forward_at(x, y)
             if forward_control == "button":
-                self._toggle_forward()
+                self._toggle_forward(binary)
                 return
-            if forward_control in self.forward_input_rects:
-                if self.forwarder.snapshot()["active"]:
-                    self.last_action = "停止发送后可修改艾晟报文目的地址"
-                    return
-                self.forward_focus = forward_control
-                self.forward_selected = True
+            if forward_control in ("ip", "port"):
+                prefix = "binary_forward" if binary else "forward"
+                forwarder = self.binary_forwarder if binary else self.forwarder
+                if forwarder.snapshot()["active"]:
+                    forwarder.stop()
+                    self.last_action = "已停止对应输出，可修改目的地址"
+                setattr(self, prefix + "_focus", forward_control)
+                setattr(self, prefix + "_selected", True)
+                other = "forward" if binary else "binary_forward"
+                setattr(self, other + "_focus", None)
                 return
             self.forward_focus = None
+            self.binary_forward_focus = None
             for _label, action, rect in self.buttons:
                 if _inside(x, y, rect):
                     self._send_action(action)
@@ -282,22 +317,29 @@ class GroundStation:
                           (0, 110, 0) if active else (58, 58, 58), -1)
             cv2.rectangle(canvas, (x, y), (x + width, y + height), (180, 180, 180), 1)
             labels.append((label, x + 7, y + 7))
-        forward = self.forwarder.snapshot()
-        for name, rect in self.forward_input_rects.items():
-            ix, iy, iw, ih = rect
-            cv2.rectangle(canvas, (ix, iy), (ix + iw, iy + ih), (35, 35, 35), -1)
-            cv2.rectangle(canvas, (ix, iy), (ix + iw, iy + ih),
-                          (0, 230, 255) if self.forward_focus == name else (180, 180, 180), 1)
-            prefix = "IP " if name == "ip" else "Port "
-            labels.append((prefix + self.forward_inputs[name], ix + 6, iy + 7))
-        x, y, width, height = self.forward_rect
-        cv2.rectangle(canvas, (x, y), (x + width, y + height),
-                      (0, 110, 0) if forward["active"] else (58, 58, 58), -1)
-        cv2.rectangle(canvas, (x, y), (x + width, y + height), (200, 200, 200), 1)
-        labels.append((FORWARD_STOP_LABEL if forward["active"] else FORWARD_START_LABEL,
-                       x + 10, y + 7))
-        status = forward["error"] or f"已发送 {forward['sent']} 包"
-        labels.append((f"艾晟 JSON  {status}", 483, self.height + 96))
+        for binary in (False, True):
+            prefix = "binary_forward" if binary else "forward"
+            forwarder = self.binary_forwarder if binary else self.forwarder
+            state = forwarder.snapshot()
+            inputs = getattr(self, prefix + "_inputs")
+            focus = getattr(self, prefix + "_focus")
+            for name, rect in getattr(self, prefix + "_input_rects").items():
+                ix, iy, iw, ih = rect
+                cv2.rectangle(canvas, (ix, iy), (ix + iw, iy + ih), (35, 35, 35), -1)
+                cv2.rectangle(canvas, (ix, iy), (ix + iw, iy + ih),
+                              (0, 230, 255) if focus == name else (180, 180, 180), 1)
+                label = "IP " if name == "ip" else "Port "
+                labels.append((label + inputs[name], ix + 6, iy + 7))
+            x, y, width, height = getattr(self, prefix + "_rect")
+            cv2.rectangle(canvas, (x, y), (x + width, y + height),
+                          (0, 110, 0) if state["active"] else (58, 58, 58), -1)
+            cv2.rectangle(canvas, (x, y), (x + width, y + height), (200, 200, 200), 1)
+            start_label = BINARY_FORWARD_START_LABEL if binary else FORWARD_START_LABEL
+            labels.append((FORWARD_STOP_LABEL if state["active"] else start_label,
+                           x + 10, y + 7))
+            status = state["error"] or f"已发送 {state['sent']} 包，丢弃 {state['dropped']} 包"
+            kind = "原始二进制" if binary else "艾晟 JSON"
+            labels.append((f"{kind}  {status}", 483, y + 6))
         canvas = self._texts_at(canvas, labels)
         if self.drag_start is not None and self.drag_end is not None:
             cv2.rectangle(canvas, self.drag_start, self.drag_end, (0, 255, 255), 2)
@@ -368,6 +410,7 @@ class GroundStation:
     def close(self):
         self.running = False
         self.forwarder.close()
+        self.binary_forwarder.close()
         self.client.close()
         self.video.close()
         cv2.destroyAllWindows()
@@ -380,6 +423,10 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="发送艾晟报文的默认目的 IP，覆盖 INI [forward].ip")
     parser.add_argument("--forward-port", type=int, default=None,
                         help="发送艾晟报文的默认目的 UDP 端口，覆盖 INI [forward].port")
+    parser.add_argument("--binary-forward-host", default=None,
+                        help="发送二进制报文的默认目的 IP，覆盖 INI [binary_forward].ip")
+    parser.add_argument("--binary-forward-port", type=int, default=None,
+                        help="发送二进制报文的默认目的端口，覆盖 INI [binary_forward].port")
     parser.add_argument("--preflight", action="store_true",
                         help="只检查NVIDIA H.264编解码能力")
     return parser.parse_args(argv)
@@ -389,6 +436,8 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     try:
         config = with_forward_override(load(args.config), args.forward_host, args.forward_port)
+        config = with_forward_override(config, args.binary_forward_host,
+                                       args.binary_forward_port, section="binary_forward")
         elements = require_nvcodec()
         print(f"H.264硬件预检通过：encoder={elements.encoder} decoder={elements.decoder}")
         if args.preflight:

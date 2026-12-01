@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 import ground_station.telemetry_forward as forwarding
 from ground_station.ground_station import GroundStation
-from ground_station.telemetry_forward import TelemetryForwarder,ForwardInputs
+from ground_station.telemetry_forward import BinaryTelemetryForwarder,TelemetryForwarder,ForwardInputs
 from ground_station.tests.test_telemetry_json import sample
 
 
@@ -44,6 +44,7 @@ class ForwardUiTest(unittest.TestCase):
         self.forward=TelemetryForwarder()
         self.ui=GroundStation.__new__(GroundStation)
         self.ui.forwarder=self.forward
+        self.ui.binary_forwarder=BinaryTelemetryForwarder()
         self.ui.tele=Mock()
         self.ui.tele.peer=('127.0.0.1',8870)
         self.ui.tele.stats.return_value={'connected':True}
@@ -52,16 +53,20 @@ class ForwardUiTest(unittest.TestCase):
         self.ui.joystick_values=(0,0)
         self.ui.display_size=(960,540)
         self.ui.forward_inputs=ForwardInputs(*self.old.getsockname())
+        self.ui.binary_forward_inputs=ForwardInputs('127.0.0.1',9000)
         self.ui.forward_note='未发送'
+        self.ui.binary_forward_note='未发送'
         self.ui._forward_pointer=self.ui._forward_pressed=False
+        self.ui._forward_binary=False
         self.ui.preferences={}
         self.directory=tempfile.TemporaryDirectory()
         self.config=Path(self.directory.name)/'config.ini'
-        self.config.write_text('# 保留中文说明\n[forward]\nip = 127.0.0.1\nport = 9000\n',encoding='utf-8')
+        self.config.write_text('# 保留中文说明\n[forward]\nip = 127.0.0.1\nport = 9100\n'
+                               '[binary_forward]\nip = 127.0.0.1\nport = 9000\n',encoding='utf-8')
         self.ui.args=SimpleNamespace(station_config=str(self.config))
 
     def tearDown(self):
-        self.forward.close();self.old.close();self.new.close();self.directory.cleanup()
+        self.forward.close();self.ui.binary_forwarder.close();self.old.close();self.new.close();self.directory.cleanup()
 
     def click(self,name):
         x,y,w,h=self.ui._forward_geometry()[name]

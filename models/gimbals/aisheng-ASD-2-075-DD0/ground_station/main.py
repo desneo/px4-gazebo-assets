@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import argparse
 import configparser
-import ipaddress
-import json
 import math
 from pathlib import Path
 import socket
@@ -26,6 +24,7 @@ except Exception:  # noqa: BLE001 - 无 Pillow 时退回 OpenCV 英文标签
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from common import protocol as proto  # noqa: E402
+from ground_station.forward import TelemetryForwarder, TelemetrySample, endpoint  # noqa: E402
 
 import gi  # noqa: E402
 
@@ -180,16 +179,17 @@ class VideoReceiver:
 class TelemetryClient:
     """使用同一个临时 UDP 端口向网关发送控制并接收其回传遥测。"""
 
-    def __init__(self, host: str, control_port: int):
+    def __init__(self, host: str, control_port: int, *, on_telemetry=None):
         self.host = host
         self.control_port = control_port
+        self.on_telemetry = on_telemetry
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", 0))
         self.sock.connect((host, control_port))
         self.sock.settimeout(0.2)
         self.latest: proto.TelemetryFrame | None = None
         # 整体替换快照，使转发线程使用同一报文的序号、接收时间与解析结果。
-        self.forward_snapshot: tuple[int, float, dict] | None = None
+        self.forward_snapshot: tuple[int, float, dict, bytes] | None = None
         self.count = 0
         self.last_mono = 0.0
         self.closing = False
@@ -226,9 +226,15 @@ class TelemetryClient:
             received_mono = received_ns / 1_000_000_000
             message = proto.telemetry_message(frame, received_ns // 1000)
             self.count += 1
-            self.forward_snapshot = (self.count, received_mono, message)
+            raw = bytes(data)
+            self.forward_snapshot = (self.count, received_mono, message, raw)
             self.latest = frame
             self.last_mono = received_mono
+            if self.on_telemetry is not None:
+                try:
+                    self.on_telemetry(TelemetrySample(self.count, received_mono, raw, message))
+                except Exception as exc:  # noqa: BLE001 - 回调不得终止收包线程
+                    print(f"遥测转发回调失败：{exc}", flush=True)
 
     def send(self, command: int, **kwargs):
         try:
@@ -302,7 +308,10 @@ class GCS:
     def __init__(self, args):
         self.args = args
         self.video = VideoReceiver(args.rtsp_url, "active")
-        self.client = TelemetryClient(args.host, args.control_port)
+        self.forwarder = TelemetryForwarder()
+        self.binary_forwarder = TelemetryForwarder(binary=True)
+        self.client = TelemetryClient(args.host, args.control_port,
+                                      on_telemetry=self._offer_telemetry)
         self.manual = ManualController(self.client)
         self.active = args.lens
         self.angle_inputs = {"yaw": "0.0", "pitch": "0.0"}
@@ -311,11 +320,10 @@ class GCS:
         self.forward_inputs = {"ip": args.forward_host, "port": str(args.forward_port)}
         self.forward_focus = None
         self.forward_selected = False
-        self.forward_active = False
-        self.forward_count = 0
-        self.forward_error = ""
-        self.forward_thread = None
-        self.forward_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.binary_forward_inputs = {
+            "ip": args.binary_forward_host, "port": str(args.binary_forward_port)}
+        self.binary_forward_focus = None
+        self.binary_forward_selected = False
         self.manual_yaw = 0.0
         self.manual_pitch = 0.0
         self.tlm_rate = 0.0
@@ -492,94 +500,80 @@ class GCS:
                 return name
         return None
 
-    def _forward_geometry(self):
+    def _offer_telemetry(self, sample):
+        self.forwarder.offer(sample)
+        self.binary_forwarder.offer(sample)
+
+    def _forward_geometry(self, binary=False):
         x = DISPLAY_W - 440
+        y = 124 if binary else 8
         return {
-            "panel": (x, 8, 432, 108),
-            "ip": (x + 8, 48, 180, 28),
-            "port": (x + 196, 48, 64, 28),
-            "button": (x + 268, 48, 154, 28),
+            "panel": (x, y, 432, 108),
+            "ip": (x + 8, y + 40, 180, 28),
+            "port": (x + 196, y + 40, 64, 28),
+            "button": (x + 268, y + 40, 154, 28),
         }
 
     def _forward_at(self, x, y):
-        geometry = self._forward_geometry()
-        for name in ("ip", "port", "button"):
-            bx, by, bw, bh = geometry[name]
-            if bx <= x < bx + bw and by <= y < by + bh:
-                return name
-        return None
+        for binary in (False, True):
+            geometry = self._forward_geometry(binary)
+            for name in ("ip", "port", "button"):
+                bx, by, bw, bh = geometry[name]
+                if bx <= x < bx + bw and by <= y < by + bh:
+                    return binary, name
+        return None, None
 
-    def _toggle_forward(self):
-        if self.forward_active:
-            self.forward_active = False
-            if self.forward_thread is not None:
-                self.forward_thread.join(timeout=1.0)
-                self.forward_thread = None
-            self.forward_error = "已停止发送"
+    def _toggle_forward(self, binary=False):
+        forwarder = self.binary_forwarder if binary else self.forwarder
+        prefix = "binary_forward" if binary else "forward"
+        state = forwarder.snapshot()
+        if state["active"]:
+            forwarder.stop()
             return
-        ip = self.forward_inputs["ip"].strip()
-        port_text = self.forward_inputs["port"].strip()
+        inputs = getattr(self, prefix + "_inputs")
         try:
-            ipaddress.ip_address(ip)
-            port = int(port_text)
-            if not 1 <= port <= 65535:
-                raise ValueError
-        except ValueError:
-            self.forward_error = "IP 或端口无效"
+            target = endpoint(inputs["ip"], inputs["port"])
+        except ValueError as exc:
+            forwarder.error = str(exc)
             return
-        self.forward_error = ""
-        self.forward_count = 0
-        self.forward_active = True
-        self.forward_thread = threading.Thread(
-            target=self._forward_loop, args=(ip, port), daemon=True)
-        self.forward_thread.start()
+        inputs.update(ip=target[0], port=str(target[1]))
+        forwarder.start(*target)
+        snapshot = self.client.forward_snapshot
+        if not binary and snapshot is not None:
+            sequence, received_mono, message, raw = snapshot
+            forwarder.offer(TelemetrySample(sequence, received_mono, raw, message))
 
-    def _forward_loop(self, ip, port):
-        destination = (ip, port)
-        last_sequence = None
-        while self.forward_active and self.running:
-            snapshot = self.client.forward_snapshot
-            if snapshot is not None:
-                sequence, received_mono, message = snapshot
-                if (sequence != last_sequence
-                        and time.monotonic() - received_mono <= 1.0):
-                    try:
-                        self.forward_sock.sendto(
-                            json.dumps(message, separators=(",", ":"),
-                                       allow_nan=False).encode("utf-8"),
-                            destination)
-                        self.forward_count += 1
-                        last_sequence = sequence
-                    except (OSError, ValueError) as exc:
-                        self.forward_error = str(exc)
-                        self.forward_active = False
-                        break
-            time.sleep(0.005)
-
-    def _draw_forward_panel(self, image):
-        geometry = self._forward_geometry()
+    def _draw_forward_panel(self, image, binary=False):
+        prefix = "binary_forward" if binary else "forward"
+        inputs = getattr(self, prefix + "_inputs")
+        focus = getattr(self, prefix + "_focus")
+        forwarder = self.binary_forwarder if binary else self.forwarder
+        state = forwarder.snapshot()
+        geometry = self._forward_geometry(binary)
         x, y, width, height = geometry["panel"]
         cv2.rectangle(image, (x, y), (x + width, y + height), (20, 20, 20), -1)
         cv2.rectangle(image, (x, y), (x + width, y + height), (190, 190, 190), 1)
         for name in ("ip", "port"):
             bx, by, bw, bh = geometry[name]
-            active = self.forward_focus == name
+            active = focus == name
             cv2.rectangle(image, (bx, by), (bx + bw, by + bh), (35, 35, 35), -1)
             cv2.rectangle(image, (bx, by), (bx + bw, by + bh),
                           (0, 230, 255) if active else (190, 190, 190), 1)
-            cv2.putText(image, self.forward_inputs[name], (bx + 5, by + 19),
+            cv2.putText(image, inputs[name], (bx + 5, by + 19),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.45,
                         (255, 255, 255), 1, cv2.LINE_AA)
         bx, by, bw, bh = geometry["button"]
         cv2.rectangle(image, (bx, by), (bx + bw, by + bh),
-                      (0, 110, 0) if self.forward_active else (60, 60, 60), -1)
+                      (0, 110, 0) if state["active"] else (60, 60, 60), -1)
         cv2.rectangle(image, (bx, by), (bx + bw, by + bh), (200, 200, 200), 1)
-        status = (f"已发送 {self.forward_count} 包" if self.forward_active
-                  else self.forward_error or "未发送")
+        status = (state["error"] or
+                  (f"已发送 {state['sent']} 包，丢弃 {state['dropped']} 包"
+                   if state["active"] else "未发送"))
         if _HAVE_PIL:
             roi = image[y:y + height, x:x + width]
             items = [
-                ("艾晟报文", 8, 8, (245, 245, 245), 17),
+                ("原始二进制报文" if binary else "艾晟报文", 8, 8,
+                 (245, 245, 245), 17),
                 ("IP", 8, 29, (190, 190, 190), 12),
                 ("Port", 196, 29, (190, 190, 190), 12),
                 (status, 8, 80, (190, 190, 190), 12),
@@ -588,14 +582,15 @@ class GCS:
             pil = Image.fromarray(cv2.cvtColor(roi, cv2.COLOR_BGR2RGB))
             self._label_in_box(
                 ImageDraw.Draw(pil),
-                "停止发送" if self.forward_active else "发送艾晟报文",
+                "停止发送" if state["active"] else
+                ("发送二进制报文" if binary else "发送艾晟报文"),
                 (bx - x, by - y, bw, bh), self._font(15), (255, 255, 255, 255))
             image[y:y + height, x:x + width] = cv2.cvtColor(
                 np.asarray(pil), cv2.COLOR_RGB2BGR)
         else:
-            cv2.putText(image, "AISHENG JSON", (x + 8, y + 18),
+            cv2.putText(image, "RAW BINARY" if binary else "AISHENG JSON", (x + 8, y + 18),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.45, (245, 245, 245), 1)
-            cv2.putText(image, "SEND" if not self.forward_active else "STOP",
+            cv2.putText(image, "STOP" if state["active"] else "SEND",
                         (bx + 30, by + 19), cv2.FONT_HERSHEY_SIMPLEX,
                         0.5, (255, 255, 255), 1)
             cv2.putText(image, status, (x + 8, y + 96),
@@ -725,15 +720,22 @@ class GCS:
 
     def _on_mouse(self, event, x, y, flags, _param):
         if event == cv2.EVENT_LBUTTONDOWN:
-            forward = self._forward_at(x, y)
+            binary, forward = self._forward_at(x, y)
             if forward == "button":
-                self._toggle_forward()
+                self._toggle_forward(binary)
                 return
             if forward in ("ip", "port"):
-                self.forward_focus = forward
-                self.forward_selected = True
+                prefix = "binary_forward" if binary else "forward"
+                forwarder = self.binary_forwarder if binary else self.forwarder
+                if forwarder.snapshot()["active"]:
+                    forwarder.stop()
+                setattr(self, prefix + "_focus", forward)
+                setattr(self, prefix + "_selected", True)
+                other = "forward" if binary else "binary_forward"
+                setattr(self, other + "_focus", None)
                 return
             self.forward_focus = None
+            self.binary_forward_focus = None
             angle = self._angle_at(x, y)
             if angle is not None:
                 self.angle_focus = angle
@@ -793,33 +795,43 @@ class GCS:
         self.last_cmd = f"双击锁定：{self.active} ({u:.0f},{v:.0f})"
 
     def _handle_key(self, key: int):
-        if self.forward_focus is not None:
+        prefix = ("forward" if self.forward_focus is not None else
+                  "binary_forward" if self.binary_forward_focus is not None else None)
+        if prefix is not None:
+            focus_name = prefix + "_focus"
+            selected_name = prefix + "_selected"
+            inputs = getattr(self, prefix + "_inputs")
+            binary = prefix == "binary_forward"
+            focus = getattr(self, focus_name)
+            forwarder = self.binary_forwarder if binary else self.forwarder
+            if forwarder.snapshot()["active"]:
+                forwarder.stop()
             if key == 27:
-                self.forward_focus = None
+                setattr(self, focus_name, None)
                 return
             if key == 13:
-                self._toggle_forward()
-                self.forward_focus = None
+                self._toggle_forward(binary)
+                setattr(self, focus_name, None)
                 return
             if key == 9:
                 order = ["ip", "port"]
-                self.forward_focus = order[(order.index(self.forward_focus) + 1) % 2]
-                self.forward_selected = True
+                setattr(self, focus_name, order[(order.index(focus) + 1) % 2])
+                setattr(self, selected_name, True)
                 return
             if key == 8:
-                text = self.forward_inputs[self.forward_focus]
-                self.forward_inputs[self.forward_focus] = text[:-1] or "0"
-                self.forward_selected = False
+                text = inputs[focus]
+                inputs[focus] = text[:-1] or "0"
+                setattr(self, selected_name, False)
                 return
-            allowed = (ord(".") if self.forward_focus == "ip" else None)
+            allowed = (ord(".") if focus == "ip" else None)
             if ord("0") <= key <= ord("9") or key == allowed:
-                if self.forward_selected:
-                    self.forward_inputs[self.forward_focus] = ""
-                    self.forward_selected = False
-                text = self.forward_inputs[self.forward_focus]
+                if getattr(self, selected_name):
+                    inputs[focus] = ""
+                    setattr(self, selected_name, False)
+                text = inputs[focus]
                 if key == ord(".") and "." in text:
                     return
-                self.forward_inputs[self.forward_focus] = (text + chr(key))[:20]
+                inputs[focus] = (text + chr(key))[:20]
                 return
             return
         if self.angle_focus is not None:
@@ -1007,7 +1019,8 @@ class GCS:
                 y += 24
         cv2.drawMarker(image, (DISPLAY_W // 2, DISPLAY_H // 2),
                        (0, 255, 255), cv2.MARKER_CROSS, 24, 1)
-        return self._draw_forward_panel(image)
+        image = self._draw_forward_panel(image)
+        return self._draw_forward_panel(image, binary=True)
 
     def _panel(self, image, frame: proto.TelemetryFrame | None):
         panel = np.full((PANEL_H, DISPLAY_W, 3), 28, dtype=np.uint8)
@@ -1138,10 +1151,8 @@ class GCS:
             pass
         finally:
             self.running = False
-            self.forward_active = False
-            if self.forward_thread is not None:
-                self.forward_thread.join(timeout=1.0)
-            self.forward_sock.close()
+            self.forwarder.close()
+            self.binary_forwarder.close()
             self.manual.close()
             self.video.close()
             self.client.close()
@@ -1221,11 +1232,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--control-port", type=int,
                         default=getint("network", "control_port", 8001))
     parser.add_argument("--forward-host",
-                        default=get("forward", "host", "127.0.0.1"),
+                        default=get("forward", "ip", "127.0.0.1"),
                         help="发送艾晟报文面板的默认目的 IP，按发送按钮后才转发")
     parser.add_argument("--forward-port", type=int,
-                        default=getint("forward", "port", 9000),
+                        default=getint("forward", "port", 9100),
                         help="发送艾晟报文面板的默认目的 UDP 端口")
+    parser.add_argument("--binary-forward-host",
+                        default=get("binary_forward", "ip", "127.0.0.1"),
+                        help="发送二进制报文面板的默认目的 IP")
+    parser.add_argument("--binary-forward-port", type=int,
+                        default=getint("binary_forward", "port", 9000),
+                        help="发送二进制报文面板的默认目的 UDP 端口")
     parser.add_argument("--rtsp-url",
                         default=get("video", "rtsp_url",
                                     "rtsp://127.0.0.1:8554/aisheng_seeker"),
@@ -1253,8 +1270,12 @@ def save_config(args: argparse.Namespace) -> None:
         "control_port": str(args.control_port),
     }
     config["forward"] = {
-        "host": args.forward_host,
+        "ip": args.forward_host,
         "port": str(args.forward_port),
+    }
+    config["binary_forward"] = {
+        "ip": args.binary_forward_host,
+        "port": str(args.binary_forward_port),
     }
     config["video"] = {
         "rtsp_url": args.rtsp_url,
@@ -1269,6 +1290,7 @@ def save_config(args: argparse.Namespace) -> None:
         handle.write("# 控制与遥测共用地面站自动分配的 UDP 端口；网关回传到发送方。\n")
         handle.write("# [network] 指定网关地址和控制端口。\n")
         handle.write("# [forward] 仅设置艾晟报文面板默认目的地址，按发送按钮后才转发。\n")
+        handle.write("# [binary_forward] 设置原始二进制报文面板默认目的地址。\n")
         handle.write("# [video] 为共用 RTSP 视频地址；[session] 为启动镜头与切换选项。\n")
         config.write(handle)
     print(f"配置已保存：{path}", flush=True)

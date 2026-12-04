@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""二进制 UDP 网关回环检查。
+"""二进制 TCP 网关回环检查。
 
-前置：预览世界和 gateway/main.py 已启动，使用同一 UDP socket 发送控制/心跳并接收网关回包。
+前置：预览世界和 gateway/main.py 已启动，作为 TCP 客户端主动连接 8001 端口收发帧。
 """
 from __future__ import annotations
 
@@ -23,14 +23,15 @@ def main() -> None:
     parser.add_argument("--duration", type=float, default=5.0)
     args = parser.parse_args()
 
-    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    tx.bind(("0.0.0.0", 0))
-    tx.settimeout(0.5)
-    rx = tx
-    dest = (args.host, args.control_port)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.settimeout(3.0)
+    sock.connect((args.host, args.control_port))
+    sock.settimeout(0.5)
+    parser_stream = proto.telemetry_stream_parser()
 
     def send(command: int, **kwargs) -> None:
-        tx.sendto(proto.make_control(command, **kwargs), dest)
+        sock.sendall(proto.make_control(command, **kwargs))
 
     print("解锁……")
     send(proto.CMD_FRAME_UNLOCK)
@@ -49,43 +50,42 @@ def main() -> None:
     time.sleep(0.6)
 
     # 清空命令阶段积压的遥测，避免把旧包计入速率。
-    rx.settimeout(0.0)
+    sock.settimeout(0.0)
     while True:
         try:
-            rx.recvfrom(2048)
+            if not sock.recv(4096):
+                break
         except BlockingIOError:
             break
         except OSError:
             break
-    rx.settimeout(0.5)
+    parser_stream.clear()
+    sock.settimeout(0.5)
 
     start = time.monotonic()
     count = 0
-    checksum_errors = 0
     last = None
     while time.monotonic() - start < args.duration:
-        send(0x00)
         try:
-            data, _ = rx.recvfrom(2048)
+            chunk = sock.recv(4096)
         except socket.timeout:
             continue
-        try:
-            frame = proto.decode_telemetry(data)
-        except ValueError:
-            checksum_errors += 1
-            continue
-        count += 1
-        last = frame
+        if not chunk:
+            break
+        for frame, _raw in parser_stream.feed(chunk):
+            count += 1
+            last = frame
     elapsed = time.monotonic() - start
     print(f"遥测 {count} 帧 / {elapsed:.2f}s = {count/elapsed:.1f} Hz，"
-          f"校验错误 {checksum_errors}")
+          f"同步/校验错误 {parser_stream.errors}")
     if last:
         servo = (last.status_control >> 5) & 0x7
         print(f"最后遥测：yaw={last.yaw_deg:.2f}° pitch={last.pitch_deg:.2f}° "
               f"servo={servo:03b} tracking={last.work_state & 1} "
+              f"lens={proto.telemetry_lens(last)} "
               f"gate=({last.gate_x},{last.gate_y},{last.gate_w},{last.gate_h}) "
               f"timestamp={last.timestamp_ms}")
-    tx.close()
+    sock.close()
 
 
 if __name__ == "__main__":

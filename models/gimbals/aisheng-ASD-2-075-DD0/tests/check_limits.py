@@ -18,8 +18,10 @@ from gz.transport13 import Node  # noqa: E402
 
 
 def main() -> None:
-    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    dest = ("127.0.0.1", 8001)
+    tx = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    tx.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    tx.settimeout(3.0)
+    tx.connect(("127.0.0.1", 8001))
     latest = {}
     running = True
     node = Node()
@@ -33,14 +35,7 @@ def main() -> None:
     node.subscribe(StringMsg, "/aisheng_seeker/telemetry", on_telemetry)
 
     def send(command: int, **kwargs):
-        tx.sendto(proto.make_control(command, **kwargs), dest)
-
-    def heartbeat():
-        while running:
-            send(0x00)
-            time.sleep(0.1)
-
-    threading.Thread(target=heartbeat, daemon=True).start()
+        tx.sendall(proto.make_control(command, **kwargs))
 
     def joint():
         data = latest.get("joints_deg", {})

@@ -25,6 +25,7 @@ CMD_GATE_GROW = 0xB3
 CMD_GATE_SHRINK = 0xB4
 CMD_POINT_LOCK = 0xB7
 CMD_BOX_LOCK = 0xB8
+CMD_CURSOR_LOCK = 0xE8
 CMD_ZOOM_IN = 0xB9
 CMD_ZOOM_OUT = 0x9B
 CMD_CANCEL_LOCK = 0x8E
@@ -34,6 +35,9 @@ CMD_SPECIFIED_ANGLE = 0x90
 CMD_SCAN_ON = 0x7F
 CMD_SCAN_OFF = 0xF7
 CMD_DETECTOR_SWITCH = 0x53
+CMD_TARGET_CROSS = 0x62
+CMD_TARGET_FIXED = 0x63
+CMD_TARGET_VEHICLE_UAV = 0x64
 CMD_GEO_TRACK = 0x3A
 CMD_AUTO_RECOGNITION_ON = 0x3F
 CMD_AUTO_RECOGNITION_OFF = 0xF3
@@ -80,13 +84,21 @@ COMMAND_NAMES = {
     CMD_RECENTER: "recenter",
     CMD_POINT_LOCK: "point_lock",
     CMD_BOX_LOCK: "box_lock",
+    CMD_CURSOR_LOCK: "cursor_lock",
     CMD_CANCEL_LOCK: "cancel_lock",
+    CMD_AUTO_RECOGNITION_ON: "auto_recognition_on",
+    CMD_AUTO_RECOGNITION_OFF: "auto_recognition_off",
     CMD_AUTO_LOCK_ON: "auto_lock_on",
     CMD_AUTO_LOCK_OFF: "auto_lock_off",
     CMD_FRAME_MOVE: "frame_move",
     CMD_ZOOM_IN: "zoom_in",
     CMD_ZOOM_OUT: "zoom_out",
     CMD_DETECTOR_SWITCH: "detector_switch",
+    CMD_TARGET_CROSS: "target_cross",
+    CMD_TARGET_FIXED: "target_fixed",
+    CMD_TARGET_VEHICLE_UAV: "target_vehicle_uav",
+    CMD_SERVO_TRACK_ON: "servo_track_on",
+    CMD_SERVO_TRACK_OFF: "servo_track_off",
 }
 
 
@@ -384,3 +396,60 @@ def decode_telemetry(data: bytes) -> TelemetryFrame:
 
 def make_control(command: int, **kwargs) -> bytes:
     return encode_control(ControlFrame(command=command, **kwargs))
+
+
+def telemetry_lens(frame: TelemetryFrame) -> str:
+    """按真实吊舱 work_state bit4~3 解析当前镜头：01=广角(wide)，10=长焦(tele)。"""
+    return "tele" if ((frame.work_state >> 3) & 0x3) == 2 else "wide"
+
+
+class FrameStreamParser:
+    """TCP 字节流定长二进制帧提取器：处理粘包、拆包与无效字节重同步。"""
+
+    def __init__(self, header: bytes, length_byte: int, frame_size: int, decoder):
+        self._prefix = header + bytes((length_byte,))
+        self._size = frame_size
+        self._decoder = decoder
+        self._buf = bytearray()
+        self.errors = 0
+
+    def feed(self, chunk: bytes) -> list[tuple[object, bytes]]:
+        if chunk:
+            self._buf.extend(chunk)
+        frames: list[tuple[object, bytes]] = []
+        prefix_len = len(self._prefix)
+        while len(self._buf) >= self._size:
+            idx = self._buf.find(self._prefix)
+            if idx < 0:
+                keep = prefix_len - 1
+                drop = len(self._buf) - keep
+                if drop > 0:
+                    self.errors += 1
+                    del self._buf[:drop]
+                break
+            if idx > 0:
+                self.errors += 1
+                del self._buf[:idx]
+            if len(self._buf) < self._size:
+                break
+            raw = bytes(self._buf[:self._size])
+            try:
+                frame = self._decoder(raw)
+            except ValueError:
+                self.errors += 1
+                del self._buf[:1]
+                continue
+            del self._buf[:self._size]
+            frames.append((frame, raw))
+        return frames
+
+    def clear(self) -> None:
+        self._buf.clear()
+
+
+def control_stream_parser() -> FrameStreamParser:
+    return FrameStreamParser(CONTROL_HEADER, CONTROL_LENGTH, CONTROL_SIZE, decode_control)
+
+
+def telemetry_stream_parser() -> FrameStreamParser:
+    return FrameStreamParser(TELEMETRY_HEADER, TELEMETRY_LENGTH, TELEMETRY_SIZE, decode_telemetry)

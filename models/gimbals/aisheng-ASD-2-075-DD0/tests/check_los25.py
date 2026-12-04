@@ -23,11 +23,11 @@ from gz.transport13 import Node  # noqa: E402
 
 
 def main() -> None:
-    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    dest = ("127.0.0.1", 8001)
-    tx.bind(("0.0.0.0", 0))
+    tx = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    tx.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    tx.settimeout(3.0)
+    tx.connect(("127.0.0.1", 8001))
     tx.settimeout(0.2)
-    rx = tx
     latest = {}
     standard_los = []
     running = True
@@ -41,31 +41,25 @@ def main() -> None:
 
     node.subscribe(StringMsg, "/aisheng_seeker/telemetry", on_telemetry)
 
-    def udp_reader():
+    def tcp_reader():
+        stream = proto.telemetry_stream_parser()
         while running:
             try:
-                data, _ = rx.recvfrom(2048)
+                chunk = tx.recv(4096)
             except socket.timeout:
                 continue
             except OSError:
                 break
-            try:
-                frame = proto.decode_telemetry(data)
-            except ValueError:
-                continue
-            standard_los.append((frame.yaw_los_dps, frame.pitch_los_dps))
+            if not chunk:
+                break
+            for frame, _raw in stream.feed(chunk):
+                standard_los.append((frame.yaw_los_dps, frame.pitch_los_dps))
 
-    threading.Thread(target=udp_reader, daemon=True).start()
+    threading.Thread(target=tcp_reader, daemon=True).start()
 
     def send(command: int, **kwargs):
-        tx.sendto(proto.make_control(command, **kwargs), dest)
-
-    def heartbeat():
-        while running:
-            send(0x00)
-            time.sleep(0.1)
-
-    threading.Thread(target=heartbeat, daemon=True).start()
+        tx.sendall(proto.make_control(command, **kwargs))
+        time.sleep(0.05)
 
     def wait_for(predicate, timeout=5.0):
         end = time.monotonic() + timeout
@@ -76,7 +70,9 @@ def main() -> None:
         return False
 
     send(proto.CMD_FRAME_UNLOCK)
-    send(proto.CMD_DETECTOR_SWITCH, p1=1)
+    wait_for(lambda d: d.get("camera", {}).get("active") in ("wide", "tele"))
+    if latest.get("camera", {}).get("active") != "wide":
+        send(proto.CMD_DETECTOR_SWITCH)
     wait_for(lambda d: d.get("camera", {}).get("active") == "wide")
     send(proto.CMD_RECENTER)
     time.sleep(1.5)

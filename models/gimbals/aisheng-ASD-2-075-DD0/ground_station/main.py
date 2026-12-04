@@ -130,18 +130,82 @@ class VideoReceiver:
         self.seq = 0
         self.last_mono = 0.0
         self.closing = False
-        self.launch = (
-            f"rtspsrc location={url} protocols=udp latency=0 "
-            "do-retransmission=false ! "
-            "rtph264depay ! h264parse ! nvh264dec "
-            "! videoscale n-threads=4 ! video/x-raw,width=960,height=540 "
-            "! videoconvert n-threads=4 ! video/x-raw,format=BGR "
-            "! appsink name=sink max-buffers=1 drop=true sync=false"
-        )
-        self.pipeline = Gst.parse_launch(self.launch)
-        self.appsink = self.pipeline.get_by_name("sink")
+        self.codec = ""
+        self._linked = False
+
+        self.pipeline = Gst.Pipeline.new(f"rtsp-{name}")
+        src = Gst.ElementFactory.make("rtspsrc", "src")
+        src.set_property("location", url)
+        src.set_property("protocols", 1)  # UDP（真实导引头不支持 RTSP over TCP）
+        src.set_property("latency", 0)
+        src.set_property("do-retransmission", False)
+
+        scale = Gst.ElementFactory.make("videoscale", "scale")
+        scale.set_property("n-threads", 4)
+        caps_scale = Gst.ElementFactory.make("capsfilter", "caps_scale")
+        caps_scale.set_property("caps", Gst.Caps.from_string(
+            f"video/x-raw,width={DISPLAY_W},height={DISPLAY_H}"))
+        convert = Gst.ElementFactory.make("videoconvert", "convert")
+        convert.set_property("n-threads", 4)
+        caps_bgr = Gst.ElementFactory.make("capsfilter", "caps_bgr")
+        caps_bgr.set_property("caps", Gst.Caps.from_string(
+            "video/x-raw,format=BGR"))
+        self.appsink = Gst.ElementFactory.make("appsink", "sink")
+        self.appsink.set_property("max-buffers", 1)
+        self.appsink.set_property("drop", True)
+        self.appsink.set_property("sync", False)
+
+        for element in (src, scale, caps_scale, convert, caps_bgr, self.appsink):
+            self.pipeline.add(element)
+        scale.link(caps_scale)
+        caps_scale.link(convert)
+        convert.link(caps_bgr)
+        caps_bgr.link(self.appsink)
+        self._scale = scale
+        src.connect("pad-added", self._on_pad_added)
         self.pipeline.set_state(Gst.State.PLAYING)
         threading.Thread(target=self._pull_loop, daemon=True).start()
+
+    def _on_pad_added(self, _src, pad):
+        if self._linked or self.closing:
+            return
+        caps = pad.get_current_caps() or pad.query_caps(None)
+        if not caps or caps.get_size() == 0:
+            return
+        structure = caps.get_structure(0)
+        if structure.get_name() != "application/x-rtp":
+            return
+        if structure.get_string("media") != "video":
+            return
+        encoding = (structure.get_string("encoding-name") or "").upper()
+        if encoding in ("H265", "HEVC"):
+            depay_name, parse_name = "rtph265depay", "h265parse"
+            dec_candidates = ("nvh265dec", "avdec_h265")
+        elif encoding in ("H264", "AVC"):
+            depay_name, parse_name = "rtph264depay", "h264parse"
+            dec_candidates = ("nvh264dec", "avdec_h264")
+        else:
+            return
+        depay = Gst.ElementFactory.make(depay_name, None)
+        parse = Gst.ElementFactory.make(parse_name, None)
+        decoder = next(
+            (Gst.ElementFactory.make(name, None) for name in dec_candidates
+             if Gst.ElementFactory.find(name) is not None),
+            None,
+        )
+        if not (depay and parse and decoder):
+            print(f"[video:{self.name}] 缺少 {encoding} 解码插件", flush=True)
+            return
+        for element in (depay, parse, decoder):
+            self.pipeline.add(element)
+            element.sync_state_with_parent()
+        depay.link(parse)
+        parse.link(decoder)
+        decoder.link(self._scale)
+        sink_pad = depay.get_static_pad("sink")
+        if pad.link(sink_pad) == Gst.PadLinkReturn.OK:
+            self._linked = True
+            self.codec = encoding
 
     def _pull_loop(self):
         while not self.closing:
@@ -163,7 +227,8 @@ class VideoReceiver:
                 buf.unmap(info)
             self.latest = frame
             if self.count == 0:
-                print(f"[video:{self.name}] 首帧 {width}x{height}", flush=True)
+                codec = f" {self.codec}" if self.codec else ""
+                print(f"[video:{self.name}] 首帧{codec} {width}x{height}", flush=True)
             self.count += 1
             self.seq += 1
             self.last_mono = time.monotonic()
@@ -177,16 +242,19 @@ class VideoReceiver:
 
 
 class TelemetryClient:
-    """使用同一个临时 UDP 端口向网关发送控制并接收其回传遥测。"""
+    """TCP 客户端：主动连接导引头/网关 8001 端口，流式接收遥测并发送控制帧。"""
 
-    def __init__(self, host: str, control_port: int, *, on_telemetry=None):
+    def __init__(self, host: str, control_port: int, *, on_telemetry=None,
+                 discrete_spacing_s: float = 0.045):
         self.host = host
         self.control_port = control_port
         self.on_telemetry = on_telemetry
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(("0.0.0.0", 0))
-        self.sock.connect((host, control_port))
-        self.sock.settimeout(0.2)
+        self.discrete_spacing_s = max(0.0, float(discrete_spacing_s))
+        self.sock: socket.socket | None = None
+        self._sock_lock = threading.Lock()
+        self._tx_lock = threading.Lock()
+        self._last_discrete_tx = 0.0
+        self._parser = proto.telemetry_stream_parser()
         self.latest: proto.TelemetryFrame | None = None
         # 整体替换快照，使转发线程使用同一报文的序号、接收时间与解析结果。
         self.forward_snapshot: tuple[int, float, dict, bytes] | None = None
@@ -201,55 +269,110 @@ class TelemetryClient:
         for thread in self._threads:
             thread.start()
 
+    def _connect(self) -> socket.socket | None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(1.0)
+        try:
+            sock.connect((self.host, self.control_port))
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.settimeout(0.2)
+        except OSError:
+            sock.close()
+            return None
+        with self._sock_lock:
+            if self.closing:
+                sock.close()
+                return None
+            self.sock = sock
+            self._parser.clear()
+        return sock
+
+    def _drop_socket(self, sock: socket.socket | None = None) -> None:
+        with self._sock_lock:
+            if sock is not None and self.sock is not sock:
+                return
+            current = self.sock
+            self.sock = None
+            self._parser.clear()
+        if current is not None:
+            try:
+                current.close()
+            except OSError:
+                pass
+
     def _heartbeat_loop(self):
         while not self.closing:
-            self.send(0x00)
-            self._closed.wait(0.1)
+            if self.sock is not None:
+                self.send(0x00)
+            self._closed.wait(1.0)
 
     def _rx_loop(self):
         while not self.closing:
+            with self._sock_lock:
+                sock = self.sock
+            if sock is None:
+                sock = self._connect()
+                if sock is None:
+                    self._closed.wait(0.1)
+                    continue
             try:
-                data = self.sock.recv(2048)
+                chunk = sock.recv(4096)
             except socket.timeout:
                 continue
             except OSError:
                 if self.closing:
                     break
-                # 网关尚未启动时 UDP 可能收到 ICMP 拒绝；继续等待心跳建立会话。
-                self._closed.wait(0.05)
+                self._drop_socket(sock)
+                self._closed.wait(0.1)
                 continue
-            received_ns = time.monotonic_ns()
-            try:
-                frame = proto.decode_telemetry(data)
-            except ValueError:
+            if not chunk:
+                self._drop_socket(sock)
+                self._closed.wait(0.1)
                 continue
-            received_mono = received_ns / 1_000_000_000
-            message = proto.telemetry_message(frame, received_ns // 1000)
-            self.count += 1
-            raw = bytes(data)
-            self.forward_snapshot = (self.count, received_mono, message, raw)
-            self.latest = frame
-            self.last_mono = received_mono
-            if self.on_telemetry is not None:
-                try:
-                    self.on_telemetry(TelemetrySample(self.count, received_mono, raw, message))
-                except Exception as exc:  # noqa: BLE001 - 回调不得终止收包线程
-                    print(f"遥测转发回调失败：{exc}", flush=True)
+            frames = self._parser.feed(chunk)
+            for frame, raw in frames:
+                received_ns = time.monotonic_ns()
+                received_mono = received_ns / 1_000_000_000
+                message = proto.telemetry_message(frame, received_ns // 1000)
+                self.count += 1
+                self.forward_snapshot = (self.count, received_mono, message, raw)
+                self.latest = frame
+                self.last_mono = received_mono
+                if self.on_telemetry is not None:
+                    try:
+                        self.on_telemetry(
+                            TelemetrySample(self.count, received_mono, raw, message))
+                    except Exception as exc:  # noqa: BLE001 - 回调不得终止收包线程
+                        print(f"遥测转发回调失败：{exc}", flush=True)
 
     def send(self, command: int, **kwargs):
-        try:
-            self.sock.send(proto.make_control(command, **kwargs))
-        except ConnectionRefusedError:
-            # 网关启动后，下一个心跳即可恢复；无须重新启动地面站。
-            pass
-        except OSError as exc:
-            if not self.closing:
-                print(f"发送失败：{exc}", flush=True)
+        payload = proto.make_control(command, **kwargs)
+        discrete = command not in (0x00, proto.CMD_FRAME_MOVE)
+        with self._tx_lock:
+            if discrete and self.discrete_spacing_s > 0.0:
+                # 真实导引头同一 TCP 包内粘连多帧会丢弃后续帧，离散指令保持最小间隔。
+                gap = self.discrete_spacing_s - (time.monotonic() - self._last_discrete_tx)
+                if gap > 0.0:
+                    self._closed.wait(gap)
+                    if self.closing:
+                        return
+            with self._sock_lock:
+                sock = self.sock
+            if sock is None:
+                return
+            try:
+                sock.sendall(payload)
+                if discrete:
+                    self._last_discrete_tx = time.monotonic()
+            except OSError as exc:
+                self._drop_socket(sock)
+                if not self.closing:
+                    print(f"发送失败：{exc}", flush=True)
 
     def close(self):
         self.closing = True
         self._closed.set()
-        self.sock.close()
+        self._drop_socket()
         for thread in self._threads:
             thread.join(timeout=0.5)
 
@@ -336,6 +459,7 @@ class GCS:
         self.display_rate = 0.0
         self.last_source_seq = -1
         self.pending_video_restart = False
+        self.lens_synced = False
         self.window_moved = False
         self.running = True
         self.view_crop = (0, 0, WIDTH, HEIGHT)
@@ -624,10 +748,16 @@ class GCS:
         self.video_rate = 0.0
 
     def _sync_lens(self, frame: proto.TelemetryFrame | None) -> bool:
-        """跟随已确认镜头；手动请求仍在等待确认时忽略旧镜头遥测。"""
+        """跟随已确认镜头（work_state bit4~3）；手动请求仍在等待确认时忽略旧镜头遥测。"""
         if frame is None:
             return False
-        plugin_lens = "tele" if frame.status_control2 & 0x10 else "wide"
+        plugin_lens = proto.telemetry_lens(frame)
+        if not getattr(self, "lens_synced", True) and not self.pending_video_restart:
+            self.lens_synced = True
+            if plugin_lens != self.active:
+                self.active = plugin_lens
+                self.telemetry_overlay = None
+            return False
         if self.pending_video_restart:
             if plugin_lens != self.active:
                 return False
@@ -637,6 +767,7 @@ class GCS:
                              if plugin_lens == "wide" else "已同步长焦镜头")
         else:
             return False
+        self.lens_synced = True
         self.telemetry_overlay = None
         self._recreate_video()
         self.pending_video_restart = False
@@ -663,23 +794,27 @@ class GCS:
             self.client.send(proto.CMD_CANCEL_LOCK)
             self.last_cmd = "已发送：取消锁定"
         elif action == "auto":
+            # 真实吊舱需先开启自主识别(0x3F)，再开启自动锁定(0x5F)
+            self.client.send(proto.CMD_AUTO_RECOGNITION_ON)
             self.client.send(proto.CMD_AUTO_LOCK_ON)
-            self.last_cmd = "已发送：自动锁定"
+            self.last_cmd = "已发送：自主识别 + 自动锁定"
         elif action == "auto_off":
             self.client.send(proto.CMD_AUTO_LOCK_OFF)
-            self.last_cmd = "已发送：关闭自动锁定"
-        elif action == "wide":
-            self.active = "wide"
+            self.client.send(proto.CMD_AUTO_RECOGNITION_OFF)
+            self.last_cmd = "已发送：关闭自动锁定与识别"
+        elif action in ("wide", "tele"):
+            frame = getattr(self.client, "latest", None)
+            current = proto.telemetry_lens(frame) if frame is not None else self.active
+            if current == action:
+                self.active = action
+                self.last_cmd = ("当前已是广角镜头" if action == "wide" else "当前已是长焦镜头")
+                return
+            self.active = action
             self.last_source_seq = -1
             self.pending_video_restart = True
-            self.client.send(proto.CMD_DETECTOR_SWITCH, p1=1)
-            self.last_cmd = "已发送：广角镜头（RTSP URL 不变）"
-        elif action == "tele":
-            self.active = "tele"
-            self.last_source_seq = -1
-            self.pending_video_restart = True
-            self.client.send(proto.CMD_DETECTOR_SWITCH, p1=2)
-            self.last_cmd = "已发送：长焦镜头（RTSP URL 不变）"
+            # 真实吊舱 0x53 为无参翻转切换，只在目标镜头与当前不同步时发送
+            self.client.send(proto.CMD_DETECTOR_SWITCH)
+            self.last_cmd = ("已发送：切换广角镜头" if action == "wide" else "已发送：切换长焦镜头")
         elif action == "zoom_in":
             self.client.send(proto.CMD_ZOOM_IN)
             self.last_cmd = "已发送：变倍+"
@@ -715,6 +850,9 @@ class GCS:
                              f"Pitch归零：yaw {yaw:+.1f}")
         elif action == "stop":
             self.manual.stop()
+            frame = getattr(self.client, "latest", None)
+            if frame is not None and ((frame.status_control2 >> 2) & 0x3) == 3:
+                self.client.send(proto.CMD_AUTO_LOCK_OFF)
             self.client.send(proto.CMD_CANCEL_LOCK)
             self.last_cmd = "已停止：取消跟踪并归零速度"
 
@@ -778,9 +916,9 @@ class GCS:
         if y >= DISPLAY_H:
             return
         frame = self.client.latest
-        plugin_lens = "tele" if frame and (frame.status_control2 & 0x10) else "wide"
+        plugin_lens = proto.telemetry_lens(frame) if frame else self.active
         if plugin_lens != self.active:
-            self.last_cmd = f"镜头切换中：显示 {self.active}，插件 {plugin_lens}"
+            self.last_cmd = f"镜头切换中：显示 {self.active}，遥测 {plugin_lens}"
             return
         x0, y0, _cw, _ch = self.view_crop
         source = self.video.get()
@@ -880,6 +1018,12 @@ class GCS:
             self._activate("auto")
         elif key == ord("p"):
             self._activate("auto_off")
+        elif key == ord("i"):
+            self.client.send(proto.CMD_AUTO_RECOGNITION_ON)
+            self.last_cmd = "已发送：自主识别开"
+        elif key == ord("I"):
+            self.client.send(proto.CMD_AUTO_RECOGNITION_OFF)
+            self.last_cmd = "已发送：自主识别关"
         elif key == ord("1"):
             self._activate("wide")
         elif key == ord("2"):
@@ -918,10 +1062,15 @@ class GCS:
         else:
             servo = (frame.status_control >> 5) & 0x7
             tracking = bool(frame.work_state & 1)
-            plugin_lens = "tele" if frame.status_control2 & 0x10 else "wide"
+            plugin_lens = proto.telemetry_lens(frame)
             stale = time.monotonic() - self.client.last_mono > 1.0
-            servo_text = {1: "电锁", 4: "自由", 6: "跟踪"}.get(
-                servo, f"伺服{servo:03b}")
+            servo_text = {
+                0: "归中电锁", 1: "电锁", 2: "收藏电锁", 3: "地理跟踪",
+                4: "自稳", 5: "随动", 6: "跟踪",
+            }.get(servo, f"伺服{servo:03b}")
+            mode_bits = (frame.status_control2 >> 2) & 0x3
+            mode_text = {0: "手动", 1: "背景锁", 2: "自主识别", 3: "自动锁"}.get(
+                mode_bits, f"模式{mode_bits:02b}")
             lens_cn = "广角" if self.active == "wide" else "长焦"
             plugin_cn = "广角" if plugin_lens == "wide" else "长焦"
             zoom_bits = frame.status_control2 & 0x3
@@ -935,7 +1084,7 @@ class GCS:
                              if tracking else "波门: 无")
                 lines = [
                     f"状态: {servo_text}   跟踪: {'是' if tracking else '否'}   "
-                    f"模式: {'自动' if frame.autonomous else '手动'}",
+                    f"模式: {mode_text}",
                     f"机械角: yaw {frame.yaw_deg:+.2f}  pitch {frame.pitch_deg:+.2f} °",
                     f"陀螺仪俯仰角速度: {frame.gyro_pitch_dps:+.2f} °/s（±20）",
                     f"陀螺仪偏航角速度: {frame.gyro_yaw_dps:+.2f} °/s（±20）",
@@ -1087,10 +1236,7 @@ class GCS:
         except cv2.error:
             pass
         cv2.setMouseCallback(WINDOW, self._on_mouse)
-        if not self.args.no_lens_switch:
-            self.pending_video_restart = True
-            self.client.send(proto.CMD_DETECTOR_SWITCH,
-                             p1=1 if self.active == "wide" else 2)
+        # 真实吊舱 0x53 为无参翻转，启动时由遥测 work_state bit4~3 同步镜头，不盲发切换指令。
         last_display_time = 0.0
         try:
             while self.running:
@@ -1116,7 +1262,7 @@ class GCS:
                         display = self._view_geometry(source, frame)
                     display = self._overlay(display, frame)
                     display = self._panel(display, frame)
-                    plugin_lens = "tele" if frame and (frame.status_control2 & 0x10) else "wide"
+                    plugin_lens = proto.telemetry_lens(frame) if frame else self.active
                     if (self.args.snapshot and not self.snapshot_saved
                             and source is not None and frame is not None
                             and plugin_lens == self.active
@@ -1176,27 +1322,29 @@ def run_selftest(args) -> int:
         elapsed = time.monotonic() - start
         rate = (client.count - c0) / elapsed
         video_frames = video.count - v0
-        print(f"遥测 {rate:.1f} Hz，RTSP 视频 {video_frames} 帧")
+        codec = video.codec or "unknown"
+        print(f"遥测 {rate:.1f} Hz，RTSP 视频({codec}) {video_frames} 帧")
         if rate < args.selftest_min_rate:
             print(f"自检失败：遥测低于 {args.selftest_min_rate:.0f} Hz")
             ok = False
         elif rate < 80.0:
-            print("警告：遥测低于 80 Hz 目标，当前机器渲染负载较高")
+            print("提示：遥测低于 80 Hz（真实导引头约 38 Hz，仿真受渲染负载影响）")
         if video_frames <= 0:
             print("自检失败：RTSP 视频没有解码帧")
             ok = False
-        client.send(proto.CMD_FRAME_UNLOCK)
-        time.sleep(0.5)
-        frame = client.latest
-        servo = (frame.status_control >> 5) & 0x7 if frame else -1
-        print(f"解锁后伺服状态 {servo:03b}" if servo >= 0 else "解锁后无遥测")
-        if servo != 4:
-            print("自检失败：解锁后不是自由状态")
-            ok = False
-        client.send(proto.CMD_SPECIFIED_ANGLE, p1=500, p2=300)
-        time.sleep(1.5)
-        client.send(proto.CMD_RECENTER)
-        time.sleep(0.5)
+        if not args.selftest_readonly:
+            client.send(proto.CMD_FRAME_UNLOCK)
+            time.sleep(0.5)
+            frame = client.latest
+            servo = (frame.status_control >> 5) & 0x7 if frame else -1
+            print(f"解锁后伺服状态 {servo:03b}" if servo >= 0 else "解锁后无遥测")
+            if servo != 4:
+                print("自检失败：解锁后不是自稳状态")
+                ok = False
+            client.send(proto.CMD_SPECIFIED_ANGLE, p1=500, p2=300)
+            time.sleep(1.5)
+            client.send(proto.CMD_RECENTER)
+            time.sleep(0.5)
         print("自检通过" if ok else "自检失败")
         return 0 if ok else 1
     finally:
@@ -1228,7 +1376,8 @@ def parse_args() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(description="ASD-2-075-DD0 上位机")
     parser.add_argument("--config", default=pre_args.config)
-    parser.add_argument("--host", default=get("network", "host", "127.0.0.1"))
+    parser.add_argument("--host", default=get("network", "host",
+                                              get("network", "ip", "127.0.0.1")))
     parser.add_argument("--control-port", type=int,
                         default=getint("network", "control_port", 8001))
     parser.add_argument("--forward-host",
@@ -1258,6 +1407,8 @@ def parse_args() -> argparse.Namespace:
                         help="无界面自检秒数；>0 时不打开窗口")
     parser.add_argument("--selftest-min-rate", type=float, default=40.0,
                         help="自检允许的最低遥测频率 Hz")
+    parser.add_argument("--selftest-readonly", action="store_true",
+                        help="自检仅校验 TCP 遥测和 RTSP 解码，不发送运动指令")
     parser.add_argument("--save-config", action="store_true",
                         help="把当前连接/视频/镜头配置写回 --config 后退出")
     return parser.parse_args()
@@ -1287,8 +1438,8 @@ def save_config(args: argparse.Namespace) -> None:
     path = Path(args.config)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
-        handle.write("# 控制与遥测共用地面站自动分配的 UDP 端口；网关回传到发送方。\n")
-        handle.write("# [network] 指定网关地址和控制端口。\n")
+        handle.write("# 地面站作为 TCP 客户端主动连接导引头/网关的控制与遥测端口（默认 TCP 8001）。\n")
+        handle.write("# [network] 指定导引头/网关地址和控制端口。\n")
         handle.write("# [forward] 仅设置艾晟报文面板默认目的地址，按发送按钮后才转发。\n")
         handle.write("# [binary_forward] 设置原始二进制报文面板默认目的地址。\n")
         handle.write("# [video] 为共用 RTSP 视频地址；[session] 为启动镜头与切换选项。\n")

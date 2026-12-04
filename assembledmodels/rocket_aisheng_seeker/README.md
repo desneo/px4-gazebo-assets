@@ -71,7 +71,7 @@ bash assembledmodels/rocket_aisheng_seeker/tests/run_flight_check.sh headless
 bash scenarios/02_rocket_two_axis_pod/start.sh --aircraft-model rocket_aisheng_seeker
 ```
 
-场景默认使用 `rocket_two_axis_pod`。选择 `rocket_aisheng_seeker` 后，场景使用本目录生成器、导引头控制器、二进制 UDP/RTSP 网关、导引头地面站和专用 `aisheng_udp_bridge`。首机控制与遥测共用 UDP 8001，网关把标准遥测回给有效控制/心跳报文的源端点；RTSP 8554、内部 RTP 7001。地面站收到标准帧后解析完整 37 字段 JSON，点击“发送艾晟报文”后发往 PX4 9000；多机端口按编号递增。原两轴组合机使用自身 `dyt_udp_bridge` 和接口。
+场景默认使用 `rocket_two_axis_pod`。选择 `rocket_aisheng_seeker` 后，场景使用本目录生成器、导引头控制器、二进制 TCP/RTSP 网关、导引头地面站和专用 `aisheng_udp_bridge`。首机控制与遥测使用 TCP 服务端 `8001`（客户端主动建连即流式回传 104 字节标准遥测，与真实导引头一致）；RTSP 8554、内部 RTP 7001。地面站支持独立 JSON（默认 9100）和原始 104 字节二进制（默认 9000，供 PX4 `aisheng_udp_bridge` 接收）转发；多机端口按编号递增。原两轴组合机使用自身 `dyt_udp_bridge` 和接口。
 
 ## 重新生成与检查
 

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""ASD-2-075-DD0 标准二进制 UDP 网关。
+"""ASD-2-075-DD0 标准二进制 TCP 网关。
 
 控制帧 45 字节、遥测帧 104 字节；Gazebo 插件仍使用内部 JSON 话题。
-使用同一 UDP socket 向最近有效控制/心跳报文的源地址回传标准遥测。
+网关作为 TCP 服务端监听控制端口（默认 8001），客户端主动建连后立即流式推送
+104 字节标准遥测，并在同一连接上接收 45 字节控制帧，与真实艾晟导引头保持一致。
 """
 from __future__ import annotations
 
 import argparse
 import json
-import math
 from pathlib import Path
+import select
 import signal
 import socket
 import subprocess
@@ -36,22 +37,27 @@ class Gateway:
         self.command_pub = self.node.advertise(
             f"{args.topic_prefix}/command", StringMsg)
 
-        self.control_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.control_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.control_sock.bind((args.control_host, args.control_port))
-        self.control_sock.settimeout(0.2)
-        self.control_sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
+        self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server_sock.bind((args.control_host, args.control_port))
+        self.server_sock.listen(4)
+        self.server_sock.setblocking(False)
 
         self.lock = threading.Lock()
+        self.tx_lock = threading.Lock()
         self.running = True
+        self.client_sock: socket.socket | None = None
+        self.telemetry_peer: tuple[str, int] | None = None
+        self.control_parser = proto.control_stream_parser()
+
         self.latest: dict = {}
         self.latest_mono = 0.0
         self.last_control: proto.ControlFrame | None = None
         self.last_control_mono = 0.0
-        self.telemetry_peer: tuple[str, int] | None = None
-        self.peer_last_mono = 0.0
         self.locked = True
+        self.recognition_enabled = False
         self.auto_lock = False
+        self.target_algo = 0  # 00 固定目标, 01 十字靶, 10 车辆/无人机
         self.tracking_command = False
         self.goto_target: tuple[float, float] | None = None
         self.lock_after_goto = False
@@ -68,6 +74,7 @@ class Gateway:
         self.last_result_error = 0.0
         self.last_discrete = None
         self.last_discrete_time = 0.0
+
         self.node.subscribe(
             StringMsg, f"{args.topic_prefix}/telemetry", self._on_telemetry)
         self.node.subscribe(
@@ -121,6 +128,80 @@ class Gateway:
         self._start_video(lens)
         print(f"RTSP 视频切换：{lens}（URL 不变）", flush=True)
 
+    # ---------------- TCP 连接管理 ----------------
+    def _accept_client(self) -> None:
+        try:
+            conn, peer = self.server_sock.accept()
+        except OSError:
+            return
+        try:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            conn.settimeout(0.2)
+        except OSError:
+            conn.close()
+            return
+        old = None
+        with self.lock:
+            old = self.client_sock
+            self.client_sock = conn
+            self.telemetry_peer = peer
+            self.control_parser.clear()
+        if old is not None:
+            try:
+                old.close()
+            except OSError:
+                pass
+        self._log(f"TCP 客户端已连接：{peer[0]}:{peer[1]}")
+
+    def _drop_client(self, sock: socket.socket | None = None,
+                     stop_motion: bool = True) -> None:
+        to_close = None
+        peer = None
+        should_stop = False
+        with self.lock:
+            if sock is not None and self.client_sock is not sock:
+                return
+            to_close = self.client_sock
+            peer = self.telemetry_peer
+            self.client_sock = None
+            self.telemetry_peer = None
+            self.control_parser.clear()
+            if stop_motion and (self.tracking_command or self.goto_target is not None
+                                or self.manual_active):
+                self.tracking_command = False
+                self.goto_target = None
+                self.lock_after_goto = False
+                self.manual_until = 0.0
+                self.manual_active = False
+                should_stop = True
+        if to_close is not None:
+            try:
+                to_close.close()
+            except OSError:
+                pass
+            if peer is not None:
+                self._log(f"TCP 客户端已断开：{peer[0]}:{peer[1]}")
+        if should_stop and hasattr(self, "command_pub"):
+            self._publish({"cmd": "stop"})
+
+    def _receive_client_chunk(self, sock: socket.socket) -> None:
+        try:
+            chunk = sock.recv(4096)
+        except socket.timeout:
+            return
+        except OSError:
+            self._drop_client(sock=sock, stop_motion=True)
+            return
+        if not chunk:
+            self._drop_client(sock=sock, stop_motion=True)
+            return
+        with self.lock:
+            if self.client_sock is not sock:
+                return
+            frames = self.control_parser.feed(chunk)
+        for frame, _raw in frames:
+            self._on_control_frame(frame)
+
     # ---------------- Gazebo 回调 ----------------
     def _on_telemetry(self, msg: StringMsg) -> None:
         try:
@@ -149,9 +230,10 @@ class Gateway:
                 rx = self.rx_telemetry
                 tx = self.tx_telemetry
                 locked = self.locked
+                recog = self.recognition_enabled
                 auto = self.auto_lock
                 tracking = self.tracking_command
-            print(f"遥测 rx={rx} tx={tx} locked={locked} "
+            print(f"遥测 rx={rx} tx={tx} locked={locked} recog={recog} "
                   f"auto={auto} tracking_cmd={tracking}", flush=True)
             self.last_status_log = time.monotonic()
 
@@ -171,7 +253,10 @@ class Gateway:
     def _build_telemetry(self, data: dict) -> proto.TelemetryFrame:
         with self.lock:
             locked = self.locked
+            recog = self.recognition_enabled
             auto = self.auto_lock
+            target_algo = self.target_algo
+            goto_target = self.goto_target
             last_control = self.last_control
             zoom = self.zoom
             active_lens = self.active_lens
@@ -212,19 +297,68 @@ class Gateway:
             pitch_los = float(los.get("pitch_rate_dps") or 0.0)
         else:
             yaw_los = pitch_los = 0.0
-        servo = 1 if locked else (6 if tracking_valid else 4)
+
+        # 伺服状态：001 电锁、100 自稳、101 随动、110 跟踪（与真实吊舱一致）
+        if locked:
+            servo = 1
+        elif tracking_valid:
+            servo = 6
+        elif goto_target is not None:
+            servo = 5
+        else:
+            servo = 4
         status_control = (servo & 0x7) << 5
-        work_state = 0x08 | 0x20 | (0x01 if tracking_valid else 0)
-        if self.args.video:
+
+        # work_state：bit0 跟踪有效；bit4~3 镜头（01=广角S，10=长焦L）；
+        # bit6~5 目标算法（00=固定，01=十字靶，10=车辆/无人机）；bit7 RTP
+        lens_bits = 0x10 if active_lens == "tele" else 0x08
+        algo_bits = (target_algo & 0x3) << 5
+        work_state = lens_bits | algo_bits | (0x01 if tracking_valid else 0)
+        if getattr(self.args, "video", False):
             work_state |= 0x80
-        target_type = 4 if tracking_valid else 0
-        target_confidence = 0.8 if tracking_valid else 0.0
+
+        # 目标 1~4 槽位：锁定目标置首位；开启自主识别时补充视场内真值候选。
+        slots: list[proto.TelemetryTarget] = []
+        locked_name = target.get("entity_name") if tracking_valid else None
+        if tracking_valid:
+            slots.append(proto.TelemetryTarget(type=4, confidence=0.8))
+        if recog:
+            frame_info = data.get("frame", {})
+            width = int(frame_info.get("width") or 1920)
+            height = int(frame_info.get("height") or 1080)
+            visible = []
+            for cand in data.get("truth_candidates", []):
+                center = cand.get("center_px", [])
+                if (len(center) == 2 and 0 <= center[0] < width
+                        and 0 <= center[1] < height):
+                    if locked_name and cand.get("name") == locked_name:
+                        continue
+                    dist2 = ((float(center[0]) - width / 2.0) ** 2
+                             + (float(center[1]) - height / 2.0) ** 2)
+                    visible.append((dist2, cand))
+            visible.sort(key=lambda item: item[0])
+            for _dist2, _cand in visible:
+                if len(slots) >= 4:
+                    break
+                slots.append(proto.TelemetryTarget(type=4, confidence=0.8))
+        while len(slots) < 4:
+            slots.append(proto.TelemetryTarget())
+        targets_tuple = tuple(slots[:4])
+        first = targets_tuple[0]
+
+        # status_control2（与真实吊舱一致）：
+        # bit1~0 变倍（01=1x, 10=2x, 11=4x）；
+        # bit3~2 导引头模式（00=无/手动跟踪, 10=自主识别, 11=自动锁定）；
+        # bit7~4 备用为 0。
         zoom_bits = {1: 1, 2: 2, 4: 3}.get(zoom, 1)
-        mode_bits = 3 if auto else (1 if tracking_valid else 0)
+        if recog and auto:
+            mode_bits = 3
+        elif recog:
+            mode_bits = 2
+        else:
+            mode_bits = 0
         status2 = (zoom_bits & 0x3) | ((mode_bits & 0x3) << 2)
-        if active_lens == "tele":
-            status2 |= 0x10
-        frame = data.get("frame", {})
+
         timestamp_ms = int(float(data.get("sim_uptime", 0.0)) * 1000.0) & 0xFFFFFFFF
         aircraft_pitch = last_control.aircraft_pitch_deg if last_control else 0.0
         aircraft_roll = last_control.aircraft_roll_deg if last_control else 0.0
@@ -240,15 +374,16 @@ class Gateway:
             tracking_confidence=25.5 if tracking_valid else 0.0,
             pitch_los_dps=pitch_los, yaw_los_dps=yaw_los,
             status_control=status_control,
-            autonomous=1 if auto else 0,
-            target_type=target_type,
-            target_confidence=target_confidence,
+            autonomous=1 if recog else 0,
+            target_type=first.type,
+            target_confidence=first.confidence,
+            targets=targets_tuple,
             status_control2=status2,
             gate_w=gate_w, gate_h=gate_h,
             pitch_att_deg=aircraft_pitch,
             yaw_att_deg=aircraft_heading,
             roll_att_deg=aircraft_roll,
-            tracking_target_type=target_type,
+            tracking_target_type=4 if tracking_valid else 0,
             aircraft_pitch_deg=aircraft_pitch,
             aircraft_roll_deg=aircraft_roll,
             aircraft_heading_deg=aircraft_heading,
@@ -258,37 +393,38 @@ class Gateway:
 
     def _send_telemetry(self, frame: proto.TelemetryFrame) -> None:
         with self.lock:
-            peer = self.telemetry_peer
-            fresh = time.monotonic() - self.peer_last_mono <= 2.0
-        if peer is None or not fresh:
+            sock = self.client_sock
+        if sock is None:
             return
-        try:
-            self.control_sock.sendto(proto.encode_telemetry(frame), peer)
+        payload = proto.encode_telemetry(frame)
+        with self.tx_lock:
             with self.lock:
-                self.tx_telemetry += 1
-        except OSError:
-            with self.lock:
-                self.tx_errors += 1
+                if self.client_sock is not sock:
+                    return
+            try:
+                sock.sendall(payload)
+                with self.lock:
+                    self.tx_telemetry += 1
+            except OSError:
+                with self.lock:
+                    self.tx_errors += 1
+                self._drop_client(sock=sock, stop_motion=True)
 
     # ---------------- 控制处理 ----------------
     def _publish(self, payload: dict) -> None:
         self.command_pub.publish(
             StringMsg(data=json.dumps(payload, separators=(",", ":"))))
 
-    def _on_control(self, data: bytes, peer: tuple[str, int] | None = None) -> None:
+    def _on_control(self, data: bytes) -> None:
         try:
             frame = proto.decode_control(data)
         except ValueError as exc:
             if self.args.verbose:
                 print(f"丢弃控制帧：{exc}", flush=True)
             return
-        if peer is not None:
-            with self.lock:
-                changed = self.telemetry_peer != peer
-                self.telemetry_peer = peer
-                self.peer_last_mono = time.monotonic()
-            if changed:
-                self._log(f"遥测回传对端：{peer[0]}:{peer[1]}")
+        self._on_control_frame(frame)
+
+    def _on_control_frame(self, frame: proto.ControlFrame) -> None:
         if frame.command != proto.CMD_FRAME_MOVE:
             key = (frame.command, frame.p1, frame.p2, frame.p3, frame.p4)
             now = time.monotonic()
@@ -319,33 +455,51 @@ class Gateway:
                 self.auto_lock = False
                 self.tracking_command = False
                 self.goto_target = None
+                self.lock_after_goto = False
                 self.manual_active = False
             self._log("框架电锁")
         elif cmd in (proto.CMD_SPECIFIED_ANGLE, proto.CMD_SPECIFIED_ANGLE_LOCK):
             self._goto(frame.p1 / 100.0, frame.p2 / 100.0,
                        cmd == proto.CMD_SPECIFIED_ANGLE_LOCK)
         elif cmd == proto.CMD_RECENTER:
-            if self.locked:
-                self._log("电锁状态下拒绝归中")
-                return
-            self._publish({"cmd": "home"})
             with self.lock:
+                self.locked = False
                 self.goto_target = None
-                self.auto_lock = False
+                self.lock_after_goto = False
                 self.tracking_command = False
                 self.manual_until = 0.0
                 self.manual_active = False
+            self._publish({"cmd": "home"})
             self._log("框架归中")
-        elif cmd == proto.CMD_POINT_LOCK:
-            if self.locked:
-                self._log("电锁状态下拒绝点选锁定")
-                return
-            self._point_lock(frame.p1, frame.p2)
-        elif cmd == proto.CMD_AUTO_LOCK_ON:
-            if self.locked:
-                self._log("电锁状态下拒绝自动锁定")
-                return
+        elif cmd == proto.CMD_AUTO_RECOGNITION_ON:
             with self.lock:
+                self.recognition_enabled = True
+                self.target_algo = 2
+            self._log("自主识别开启")
+        elif cmd == proto.CMD_AUTO_RECOGNITION_OFF:
+            with self.lock:
+                self.recognition_enabled = False
+                self.auto_lock = False
+                self.target_algo = 0
+            self._log("自主识别关闭")
+        elif cmd == proto.CMD_TARGET_FIXED:
+            with self.lock:
+                self.target_algo = 0
+            self._log("目标类型：固定目标")
+        elif cmd == proto.CMD_TARGET_CROSS:
+            with self.lock:
+                self.target_algo = 1
+            self._log("目标类型：十字靶")
+        elif cmd == proto.CMD_TARGET_VEHICLE_UAV:
+            with self.lock:
+                self.target_algo = 2
+            self._log("目标类型：车辆/无人机")
+        elif cmd == proto.CMD_AUTO_LOCK_ON:
+            with self.lock:
+                if not self.recognition_enabled:
+                    self._log("未开启自主识别(0x3F)，忽略自动锁定(0x5F)")
+                    return
+                self.locked = False
                 self.auto_lock = True
                 self.manual_active = False
             self._try_auto_lock()
@@ -357,11 +511,23 @@ class Gateway:
                 self.tracking_command = False
                 self.manual_active = False
             self._log("自动锁定关闭")
+        elif cmd == proto.CMD_POINT_LOCK:
+            with self.lock:
+                self.locked = False
+            self._point_lock(frame.p1, frame.p2)
+        elif cmd == proto.CMD_BOX_LOCK:
+            with self.lock:
+                self.locked = False
+            self._box_lock(frame.p1, frame.p2, frame.p3, frame.p4)
+        elif cmd == proto.CMD_CURSOR_LOCK:
+            with self.lock:
+                self.locked = False
+            self._cursor_lock()
         elif cmd == proto.CMD_CANCEL_LOCK:
             self._publish({"cmd": "stop"})
             with self.lock:
-                self.auto_lock = False
                 self.tracking_command = False
+                self.goto_target = None
                 self.manual_active = False
             self._log("取消锁定")
         elif cmd == proto.CMD_FRAME_MOVE:
@@ -374,7 +540,6 @@ class Gateway:
                 starting = not self.manual_active
                 self.manual_active = True
                 self.goto_target = None
-                self.auto_lock = False
                 self.tracking_command = False
                 self.manual_until = time.monotonic() + 0.5
             if starting:
@@ -389,29 +554,29 @@ class Gateway:
                 self.zoom = max(1, self.zoom // 2)
             self._log(f"广角变倍 {self.zoom}x")
         elif cmd == proto.CMD_DETECTOR_SWITCH:
-            lens = "wide" if frame.p1 != 2 else "tele"
+            # 真实吊舱 0x53 为无参翻转切换（忽略 p1）：广角 <-> 长焦
             with self.lock:
+                current = self.pending_lens or self.active_lens
+                lens = "tele" if current == "wide" else "wide"
                 self.pending_lens = lens
-                self.auto_lock = False
                 self.tracking_command = False
                 self.goto_target = None
                 self.manual_until = 0.0
                 self.manual_active = False
             self._publish({"cmd": "stop"})
             self._publish({"cmd": "set_camera", "sensor": lens})
-            self._log(f"激活镜头 {lens}")
+            self._log(f"镜头切换 -> {lens}")
+        elif cmd in (proto.CMD_SERVO_TRACK_ON, proto.CMD_SERVO_TRACK_OFF):
+            self._log("伺服跟踪" + ("开启" if cmd == proto.CMD_SERVO_TRACK_ON else "关闭"))
         else:
             self._log(f"未实现命令 0x{cmd:02X}")
 
     def _goto(self, yaw: float, pitch: float, lock_after: bool) -> None:
-        if self.locked:
-            self._log("电锁状态下拒绝指定角度")
-            return
         self._publish({"cmd": "stop"})
         with self.lock:
+            self.locked = False
             self.goto_target = (clamp(yaw, -60.0, 60.0), clamp(pitch, -80.0, 30.0))
             self.lock_after_goto = lock_after
-            self.auto_lock = False
             self.tracking_command = False
             self.manual_until = 0.0
             self.manual_active = False
@@ -448,6 +613,45 @@ class Gateway:
             self._log("点击位置附近没有飞机，改为锁定画面内最近目标")
         self._start_track(best, auto=False)
 
+    def _box_lock(self, cx: int, cy: int, w: int, h: int) -> None:
+        """0xB8 框选目标锁定：p1/p2 为框中心，p3/p4 为宽高像素（与真实吊舱一致）。"""
+        with self.lock:
+            data = self.latest
+            active = self.active_lens
+            pending = self.pending_lens
+        if pending is not None:
+            self._log(f"镜头切换未完成（等待 {pending} 确认）")
+            return
+        plugin_active = data.get("camera", {}).get("active") if data else None
+        if plugin_active and plugin_active != active:
+            self._log(f"镜头切换未完成（插件 {plugin_active} / 请求 {active}）")
+            return
+        width, height = self._image_size()
+        box_w = clamp(float(w if w > 0 else self.args.track_box_w), 8.0, float(width))
+        box_h = clamp(float(h if h > 0 else self.args.track_box_h), 8.0, float(height))
+        x = clamp(float(cx) - box_w / 2.0, 0.0, width - box_w)
+        y = clamp(float(cy) - box_h / 2.0, 0.0, height - box_h)
+        box = [x / width, y / height, box_w / width, box_h / height]
+        self._publish({"cmd": "track", "box": box})
+        with self.lock:
+            self.tracking_command = True
+            self.goto_target = None
+            self.manual_until = 0.0
+            self.manual_active = False
+        self._log(f"框选锁定 center=({cx},{cy}) size=({box_w:.0f}x{box_h:.0f})")
+
+    def _cursor_lock(self) -> None:
+        """0xE8 光标目标锁定：锁定画面中心附近最近候选。"""
+        candidates = self._candidates()
+        if not candidates:
+            self._log("光标锁定失败：当前没有真值候选")
+            return
+        width, height = self._image_size()
+        def dist2(c: dict) -> float:
+            center = c.get("center_px", [0, 0])
+            return (float(center[0]) - width / 2.0) ** 2 + (float(center[1]) - height / 2.0) ** 2
+        self._start_track(min(candidates, key=dist2), auto=False)
+
     def _try_auto_lock(self) -> None:
         candidates = self._candidates()
         if not candidates:
@@ -480,7 +684,8 @@ class Gateway:
         self._publish({"cmd": "track", "box": box})
         with self.lock:
             self.tracking_command = True
-            self.auto_lock = auto
+            if auto:
+                self.auto_lock = True
             self.goto_target = None
             self.manual_until = 0.0
             self.manual_active = False
@@ -540,28 +745,11 @@ class Gateway:
                     self.manual_until = 0.0
                     self.manual_active = False
 
-    def _control_timeout_loop(self) -> None:
-        while self.running:
-            time.sleep(0.2)
-            with self.lock:
-                last = self.last_control_mono
-                tracking = self.tracking_command
-                auto = self.auto_lock
-            if last and time.monotonic() - last > 2.0 and (tracking or auto):
-                self._publish({"cmd": "stop"})
-                with self.lock:
-                    self.tracking_command = False
-                    self.auto_lock = False
-                    self.goto_target = None
-                    self.manual_until = 0.0
-                    self.manual_active = False
-                self._log("控制超时，停止跟踪并保持角度")
-
     def _auto_lock_loop(self) -> None:
         while self.running:
             time.sleep(0.2)
             with self.lock:
-                enabled = self.auto_lock
+                enabled = self.recognition_enabled and self.auto_lock
                 tracking = self.tracking_command
                 data = self.latest
             if not enabled:
@@ -584,7 +772,6 @@ class Gateway:
             threading.Thread(target=self._goto_loop, daemon=True),
             threading.Thread(target=self._manual_watchdog, daemon=True),
             threading.Thread(target=self._auto_lock_loop, daemon=True),
-            threading.Thread(target=self._control_timeout_loop, daemon=True),
         ]
         video_thread = None
         if self.args.video:
@@ -594,19 +781,27 @@ class Gateway:
             thread.start()
         for signum in (signal.SIGINT, signal.SIGTERM):
             signal.signal(signum, lambda *_args: setattr(self, "running", False))
-        print(f"网关启动：控制 UDP {self.args.control_host}:{self.args.control_port}，"
-              "遥测回传至最近有效控制或心跳报文的源 IP/端口", flush=True)
+        print(f"网关启动：控制/遥测 TCP {self.args.control_host}:{self.args.control_port}，"
+              "客户端主动建连后立即流式推送 104 字节遥测", flush=True)
         try:
             while self.running:
+                with self.lock:
+                    client = self.client_sock
+                rlist = [self.server_sock] + ([client] if client is not None else [])
                 try:
-                    data, peer = self.control_sock.recvfrom(2048)
-                except socket.timeout:
+                    readable, _, _ = select.select(rlist, [], [], 0.1)
+                except (InterruptedError, ValueError, OSError):
                     continue
-                self._on_control(data, peer)
+                for sock in readable:
+                    if sock is self.server_sock:
+                        self._accept_client()
+                    else:
+                        self._receive_client_chunk(sock)
         except KeyboardInterrupt:
             pass
         finally:
             self.running = False
+            self._drop_client(stop_motion=False)
             if video_thread is not None:
                 video_thread.join()
             self._stop_video()
@@ -616,11 +811,11 @@ class Gateway:
                     self.rtsp_process.wait(timeout=2.0)
                 except subprocess.TimeoutExpired:
                     self.rtsp_process.kill()
-            self.control_sock.close()
+            self.server_sock.close()
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="ASD-2-075-DD0 二进制 UDP 网关")
+    parser = argparse.ArgumentParser(description="ASD-2-075-DD0 二进制 TCP 网关")
     parser.add_argument("--control-host", default="0.0.0.0")
     parser.add_argument("--control-port", type=int, default=8001)
     parser.add_argument("--topic-prefix", default="/aisheng_seeker")

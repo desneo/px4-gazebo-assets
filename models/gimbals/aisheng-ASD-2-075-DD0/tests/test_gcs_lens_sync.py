@@ -19,7 +19,7 @@ class LensSyncTest(TestCase):
 
     def test_automatic_wide_follows_telemetry_once(self):
         station = self.station()
-        frame = GCS.proto.TelemetryFrame(status_control2=1)
+        frame = GCS.proto.TelemetryFrame(work_state=0x08, status_control2=1)
         self.assertTrue(station._sync_lens(frame))
         self.assertEqual(station.active, "wide")
         self.assertFalse(station.pending_video_restart)
@@ -29,10 +29,12 @@ class LensSyncTest(TestCase):
 
     def test_manual_request_waits_for_matching_telemetry(self):
         station = self.station(pending=True)
-        self.assertFalse(station._sync_lens(GCS.proto.TelemetryFrame(status_control2=1)))
+        self.assertFalse(station._sync_lens(
+            GCS.proto.TelemetryFrame(work_state=0x08, status_control2=1)))
         self.assertEqual(station.active, "tele")
         station._recreate_video.assert_not_called()
-        self.assertTrue(station._sync_lens(GCS.proto.TelemetryFrame(status_control2=0x11)))
+        self.assertTrue(station._sync_lens(
+            GCS.proto.TelemetryFrame(work_state=0x10, status_control2=1)))
         station._recreate_video.assert_called_once()
         self.assertFalse(station.pending_video_restart)
 

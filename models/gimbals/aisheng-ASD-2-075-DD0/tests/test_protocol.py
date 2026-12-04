@@ -81,6 +81,28 @@ class TelemetryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             proto.decode_telemetry(bytes(data))
 
+    def test_telemetry_lens_follows_work_state_bits(self):
+        self.assertEqual(proto.telemetry_lens(proto.TelemetryFrame(work_state=0x08)), "wide")
+        self.assertEqual(proto.telemetry_lens(proto.TelemetryFrame(work_state=0x10)), "tele")
+        self.assertEqual(proto.telemetry_lens(proto.TelemetryFrame(work_state=0x11)), "tele")
+
+    def test_stream_parser_handles_fragmentation_concatenation_and_noise(self):
+        parser = proto.telemetry_stream_parser()
+        f1 = proto.encode_telemetry(proto.TelemetryFrame(timestamp_ms=101, yaw_deg=1.25))
+        f2 = proto.encode_telemetry(proto.TelemetryFrame(timestamp_ms=202, pitch_deg=-2.5))
+        bad = bytearray(f1)
+        bad[103] ^= 0xFF
+        stream = b"\x00\x55\xaa\x00" + bytes(bad) + f1 + f2
+        out = []
+        for idx in range(0, len(stream), 17):
+            out.extend(parser.feed(stream[idx:idx + 17]))
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[0][0].timestamp_ms, 101)
+        self.assertEqual(out[0][1], f1)
+        self.assertEqual(out[1][0].timestamp_ms, 202)
+        self.assertEqual(out[1][1], f2)
+        self.assertGreater(parser.errors, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

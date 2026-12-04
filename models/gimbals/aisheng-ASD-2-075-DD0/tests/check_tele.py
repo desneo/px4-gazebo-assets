@@ -24,8 +24,10 @@ def main() -> None:
     parser.add_argument("--control-port", type=int, default=8001)
     args = parser.parse_args()
 
-    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    dest = (args.host, args.control_port)
+    tx = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    tx.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    tx.settimeout(3.0)
+    tx.connect((args.host, args.control_port))
     latest = {}
     running = True
     node = Node()
@@ -39,14 +41,8 @@ def main() -> None:
     node.subscribe(StringMsg, "/aisheng_seeker/telemetry", on_telemetry)
 
     def send(command: int, **kwargs):
-        tx.sendto(proto.make_control(command, **kwargs), dest)
-
-    def heartbeat():
-        while running:
-            send(0x00)
-            time.sleep(0.1)
-
-    threading.Thread(target=heartbeat, daemon=True).start()
+        tx.sendall(proto.make_control(command, **kwargs))
+        time.sleep(0.05)
 
     def wait_for(predicate, timeout=5.0):
         end = time.monotonic() + timeout
@@ -61,7 +57,9 @@ def main() -> None:
                 if 0 <= c["center_px"][0] < 1920 and 0 <= c["center_px"][1] < 1080]
 
     send(proto.CMD_FRAME_UNLOCK)
-    send(proto.CMD_DETECTOR_SWITCH, p1=1)
+    wait_for(lambda d: d.get("camera", {}).get("active") in ("wide", "tele"))
+    if latest.get("camera", {}).get("active") != "wide":
+        send(proto.CMD_DETECTOR_SWITCH)
     wait_for(lambda d: d.get("camera", {}).get("active") == "wide")
     send(proto.CMD_RECENTER)
     time.sleep(1.5)
@@ -75,7 +73,7 @@ def main() -> None:
     print("广角锁定 ok")
     time.sleep(2.0)
 
-    send(proto.CMD_DETECTOR_SWITCH, p1=2)
+    send(proto.CMD_DETECTOR_SWITCH)
     if not wait_for(lambda d: d.get("camera", {}).get("active") == "tele"):
         raise SystemExit("长焦切换失败")
     time.sleep(0.5)
@@ -94,7 +92,7 @@ def main() -> None:
           f"miss={d.get('target',{}).get('miss',{}).get('offset_deg')}")
     send(proto.CMD_CANCEL_LOCK)
     time.sleep(0.3)
-    send(proto.CMD_DETECTOR_SWITCH, p1=1)
+    send(proto.CMD_DETECTOR_SWITCH)
     time.sleep(0.5)
     send(proto.CMD_FRAME_LOCK)
     running = False

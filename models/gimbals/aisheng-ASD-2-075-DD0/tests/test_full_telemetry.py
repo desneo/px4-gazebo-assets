@@ -80,29 +80,32 @@ class FullTelemetryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             proto.encode_telemetry(proto.TelemetryFrame(targets=targets[:3]))
 
-    def test_no_gateway_at_start_can_recover_with_same_socket(self):
-        # 先向无人监听的端口发送心跳，触发本机 ICMP 拒绝后再启动网关。
-        reserve = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    def test_no_gateway_at_start_can_recover_with_tcp_reconnect(self):
+        # 先连接无人监听的端口，待 TCP 网关启动后客户端自动重连并接收遥测。
+        reserve = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        reserve.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
         reserve.close()
-        client = GCS.TelemetryClient("127.0.0.1", port)
-        gateway = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client = GCS.TelemetryClient("127.0.0.1", port, discrete_spacing_s=0.0)
+        gateway = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        gateway.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        conn = None
         try:
-            initial_peer = client.sock.getsockname()
             time.sleep(0.25)
             gateway.bind(("127.0.0.1", port))
+            gateway.listen(1)
             gateway.settimeout(2.0)
-            data, peer = gateway.recvfrom(2048)
-            self.assertEqual(proto.decode_control(data).command, 0)
-            self.assertEqual(peer, initial_peer)
-            gateway.sendto(proto.encode_telemetry(proto.TelemetryFrame(timestamp_ms=123)), peer)
+            conn, _peer = gateway.accept()
+            conn.sendall(proto.encode_telemetry(proto.TelemetryFrame(timestamp_ms=123)))
             deadline = time.monotonic() + 1.0
             while client.latest is None and time.monotonic() < deadline:
                 time.sleep(0.005)
             self.assertIsNotNone(client.latest)
             self.assertEqual(client.latest.timestamp_ms, 123)
         finally:
+            if conn is not None:
+                conn.close()
             client.close()
             gateway.close()
 

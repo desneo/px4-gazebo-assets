@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -11,6 +12,8 @@
 namespace two_axis
 {
 inline constexpr double kTruthBoxPaddingPx{5.0};
+inline constexpr double kTruthProjectedBoxPaddingPx{4.0};
+inline constexpr double kTruthMinBoxPx{24.0};
 
 enum class TrackingBackend { SIM_TRUTH, CSRT };
 const char *ToString(TrackingBackend);
@@ -21,6 +24,7 @@ struct TruthProjection
   std::uint64_t entity{0};
   std::string name;
   double center_x{0}, center_y{0}, depth{0};
+  std::optional<Box> projected_box;
 };
 
 enum class TruthStatus { UNSYNCHRONIZED, INVISIBLE, VISIBLE };
@@ -35,6 +39,11 @@ struct TruthObservation
 
 std::optional<TruthProjection> ProjectTruthTarget(
   std::uint64_t entity, const std::string &name, const Vec3 &sensorPoint,
+  int width, int height, double hfov, double nearClip, double farClip);
+
+std::optional<TruthProjection> ProjectTruthTargetBounds(
+  std::uint64_t entity, const std::string &name, const Vec3 &sensorPoint,
+  const std::array<Vec3, 8> &sensorCorners,
   int width, int height, double hfov, double nearClip, double farClip);
 
 std::optional<std::size_t> SelectTruthTarget(

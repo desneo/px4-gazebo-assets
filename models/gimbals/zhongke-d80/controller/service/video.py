@@ -26,9 +26,11 @@ Gst.init(None)
 if __package__:
     from .rtsp_relay import RelayRegistration
     from .stamp import STAMP_BLOCK_H, STAMP_BLOCK_W, seq_to_bits
+    from .video_overlay import apply_video_overlay
 else:
     from rtsp_relay import RelayRegistration
     from stamp import STAMP_BLOCK_H, STAMP_BLOCK_W, seq_to_bits
+    from video_overlay import apply_video_overlay
 
 ENCODE_LAUNCH = (
     "appsrc name=vsrc is-live=true format=time do-timestamp=false "
@@ -69,6 +71,11 @@ class VideoStreamer:
         self._closing = False
         self._last_push_done = time.monotonic()
         self._restart_lock = threading.Lock()
+        self._overlay_lock = threading.Lock()
+        self._tracking_box = None
+        self._detection_boxes: tuple = ()
+        self._overlay_mono = 0.0
+        self._overlay_timeout_s = 1.0
 
         try:
             rate = Fraction(str(fps)).limit_denominator(1001)
@@ -109,6 +116,19 @@ class VideoStreamer:
         elif message.type == Gst.MessageType.WARNING:
             print(f"[video] 编码管线警告: {message.parse_warning()[0].message}", flush=True)
 
+    def set_overlay(self, *, tracking_box=None, detection_boxes=()) -> None:
+        with self._overlay_lock:
+            self._tracking_box = tuple(tracking_box) if tracking_box is not None else None
+            self._detection_boxes = tuple(tuple(box) for box in detection_boxes)[:4]
+            self._overlay_mono = time.monotonic()
+
+    def _snapshot_overlay(self):
+        now = time.monotonic()
+        with self._overlay_lock:
+            if self._overlay_mono <= 0.0 or now - self._overlay_mono > self._overlay_timeout_s:
+                return None, ()
+            return self._tracking_box, self._detection_boxes
+
     def push(self, seq: int, data: bytes, t0: float) -> bool:
         """只投递最新帧到邮箱，绝不阻塞视频线程。"""
         if seq == self._last_seq:
@@ -134,7 +154,14 @@ class VideoStreamer:
                 seq, data, t0 = self._mailbox.get(timeout=0.2)
             except queue.Empty:
                 continue
-            stamped = bytearray(data)
+            tracking_box, detection_boxes = self._snapshot_overlay()
+            overlaid = apply_video_overlay(
+                data, self.width, self.height,
+                tracking_box=tracking_box,
+                detection_boxes=detection_boxes,
+                osd_mode='full',
+            )
+            stamped = bytearray(overlaid)
             self._paint_stamp(stamped, seq)
             buf = Gst.Buffer.new_wrapped(bytes(stamped))
             if self._t_base is None:

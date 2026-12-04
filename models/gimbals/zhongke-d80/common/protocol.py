@@ -16,6 +16,8 @@ TELEMETRY_HEADER = b"\xee\x16"
 TELEMETRY_SIZE = 32
 
 CMD_NOP = 0x00
+CMD_DETECTION_ON = 0x07
+CMD_DETECTION_OFF = 0x08
 CMD_POINT_TRACK = 0x0D
 CMD_STOP_TRACK = 0x0E
 CMD_AUTO_LOCK = 0x0F
@@ -24,11 +26,11 @@ CMD_FRAME_ANGLE = 0x26
 CMD_HOME = 0x2B
 
 SUPPORTED_COMMANDS = frozenset((
-    CMD_NOP, CMD_POINT_TRACK, CMD_STOP_TRACK, CMD_AUTO_LOCK,
+    CMD_NOP, CMD_DETECTION_ON, CMD_DETECTION_OFF, CMD_POINT_TRACK, CMD_STOP_TRACK, CMD_AUTO_LOCK,
     CMD_MANUAL, CMD_FRAME_ANGLE, CMD_HOME,
 ))
 COMMAND_NAMES = {
-    CMD_NOP: "空指令", CMD_POINT_TRACK: "指点跟踪",
+    CMD_NOP: "空指令", CMD_DETECTION_ON: "开启目标检测", CMD_DETECTION_OFF: "关闭目标检测", CMD_POINT_TRACK: "指点跟踪",
     CMD_STOP_TRACK: "停止跟踪", CMD_AUTO_LOCK: "自动锁定",
     CMD_MANUAL: "手动速度", CMD_FRAME_ANGLE: "指定框架角", CMD_HOME: "归中",
 }
@@ -37,7 +39,7 @@ TELEMETRY_FIELDS = (
     "frame_roll", "frame_pitch", "frame_yaw", "roll_rate", "pitch_rate",
     "yaw_rate", "laser_range", "self_check",
 )
-_ZERO_PARAMETER_COMMANDS = frozenset((CMD_NOP, CMD_STOP_TRACK, CMD_AUTO_LOCK, CMD_HOME))
+_ZERO_PARAMETER_COMMANDS = frozenset((CMD_NOP, CMD_DETECTION_ON, CMD_DETECTION_OFF, CMD_STOP_TRACK, CMD_AUTO_LOCK, CMD_HOME))
 _SIGNED_FIELDS = (
     ("offset_x", 6, "0.05"), ("offset_y", 8, "0.05"),
     ("frame_roll", 10, "0.01"), ("frame_pitch", 12, "0.01"),

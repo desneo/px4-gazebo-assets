@@ -78,11 +78,21 @@ def main(argv=None) -> int:
             payload = json.loads(message.data)
             gate = _gate(payload)
             detections = []
-            for target in payload.get("targets", [])[:4]:
-                if isinstance(target, dict):
+            if payload.get("recognition_enabled", True) is not False:
+                locked_name = payload.get("locked_target_name") if gate is not None else None
+                for target in payload.get("targets", []):
+                    if not isinstance(target, dict):
+                        continue
+                    if locked_name and target.get("name") == locked_name:
+                        continue
                     box = target.get("box_px") or target.get("bbox_px")
                     if isinstance(box, (list, tuple)) and len(box) == 4:
-                        detections.append(tuple(box))
+                        tup = tuple(box)
+                        if gate is not None and not locked_name and tup == gate:
+                            continue
+                        detections.append(tup)
+                        if len(detections) >= 4:
+                            break
             sender.set_overlay(
                 crosshair=payload.get("crosshair_px", (WIDTH // 2, HEIGHT // 2)),
                 tracking_box=gate,

@@ -828,12 +828,7 @@ class GroundStation:
             result = diag.get('command_result') or {}
             if isinstance(result, dict) and result.get('message'):
                 lines.append(str(result['message']))
-            box = diag.get('target_box_px')
-            if fresh and diag.get('target_valid') and isinstance(box,(list,tuple)) and len(box)==4:
-                bw,bh = self.frame_size
-                bx,by,ww,hh = box
-                cv2.rectangle(image,(int(bx*dw/bw),int(by*dh/bh)),
-                              (int((bx+ww)*dw/bw),int((by+hh)*dh/bh)),(0,255,0),1)
+            # 检测框（红）与锁定框（白十字）由中科 RTSP 视频流直接烧录，客户端不再重复绘制。
         else:
             lines.append('目标身份 / 原因：诊断未知或已过期')
         if self.last_cmd:

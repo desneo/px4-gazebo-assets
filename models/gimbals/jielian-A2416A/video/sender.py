@@ -15,6 +15,7 @@ except ImportError as exc:
     CV_IMPORT_ERROR = str(exc)
 
 from .hardware import Gst, HardwareVideoError, require_nvcodec
+from .overlay import draw_detection_box, draw_locked_crosshair_box
 
 
 WIDTH = 1920
@@ -152,13 +153,11 @@ class VideoSender:
         if self.osd_mode != "off":
             cx, cy = self.crosshair
             cv2.drawMarker(output, (cx, cy), (255, 255, 0), cv2.MARKER_CROSS, 32, 2)
-            if self.tracking_box is not None:
-                x, y, width, height = map(int, self.tracking_box)
-                cv2.rectangle(output, (x, y), (x + width, y + height), (0, 255, 0), 2)
             if self.osd_mode == "full":
                 for box in self.detection_boxes:
-                    x, y, width, height = map(int, box)
-                    cv2.rectangle(output, (x, y), (x + width, y + height), (255, 255, 0), 1)
+                    draw_detection_box(output, box)
+            if self.tracking_box is not None:
+                draw_locked_crosshair_box(output, self.tracking_box)
                 if self.status_text:
                     cv2.putText(output, self.status_text, (20, 40),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2,

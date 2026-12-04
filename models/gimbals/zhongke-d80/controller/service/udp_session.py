@@ -75,6 +75,11 @@ class UdpSession:
             self.manual_nonzero = bool(command["x"] or command["y"])
             self.last_manual = now if self.manual_nonzero else None
             self.mode = "MANUAL" if self.manual_nonzero else "IDLE"
+        elif cmd == protocol.CMD_DETECTION_ON:
+            pass
+        elif cmd == protocol.CMD_DETECTION_OFF:
+            if self.mode == "AUTO":
+                self.mode = "IDLE"
         elif cmd != protocol.CMD_NOP:
             # 接受模式切换时撤销旧手动计时，不能在HOME/TRACK中复活。
             self.manual_nonzero = False

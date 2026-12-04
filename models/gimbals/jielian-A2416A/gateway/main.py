@@ -27,16 +27,27 @@ def _gate(payload: dict):
 
 
 def _detection_boxes(payload: dict) -> tuple[tuple, ...]:
+    if payload.get("recognition_enabled", True) is False:
+        return ()
     boxes = []
     targets = payload.get("targets", [])
     if not isinstance(targets, (list, tuple)):
         return ()
-    for target in targets[:4]:
+    gate = _gate(payload)
+    locked_name = payload.get("locked_target_name") if gate is not None else None
+    for target in targets:
         if not isinstance(target, dict):
+            continue
+        if locked_name and target.get("name") == locked_name:
             continue
         box = target.get("box_px") or target.get("bbox_px")
         if isinstance(box, (list, tuple)) and len(box) == 4:
-            boxes.append(tuple(box))
+            tup = tuple(box)
+            if gate is not None and not locked_name and tup == gate:
+                continue
+            boxes.append(tup)
+            if len(boxes) >= 4:
+                break
     return tuple(boxes)
 
 

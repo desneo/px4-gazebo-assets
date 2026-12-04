@@ -11,11 +11,13 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <gz/msgs/image.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/plugin/Register.hh>
+#include <gz/math/AxisAlignedBox.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/Link.hh>
@@ -27,10 +29,19 @@
 #include <gz/sim/components/JointPosition.hh>
 #include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
+#include <gz/sim/components/Geometry.hh>
+#include <gz/sim/components/Link.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/sim/components/Visual.hh>
 #include <gz/sim/components/World.hh>
 #include <gz/transport/Node.hh>
+#include <sdf/Box.hh>
 #include <sdf/Camera.hh>
+#include <sdf/Capsule.hh>
+#include <sdf/Cone.hh>
+#include <sdf/Cylinder.hh>
+#include <sdf/Geometry.hh>
+#include <sdf/Sphere.hh>
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
@@ -84,7 +95,123 @@ struct TruthTargetPose
   gz::sim::Entity entity{gz::sim::kNullEntity};
   std::string name;
   gz::math::Vector3d position;
+  bool hasBounds{false};
+  std::array<gz::math::Vector3d, 8> worldCorners{};
 };
+
+std::optional<gz::math::Vector3d> GeometryHalfExtents(const sdf::Geometry &geometry)
+{
+  switch (geometry.Type())
+  {
+    case sdf::GeometryType::BOX:
+      if (const auto *shape = geometry.BoxShape())
+        return shape->Size() / 2.0;
+      break;
+    case sdf::GeometryType::CYLINDER:
+      if (const auto *shape = geometry.CylinderShape())
+        return gz::math::Vector3d(shape->Radius(), shape->Radius(), shape->Length() / 2.0);
+      break;
+    case sdf::GeometryType::SPHERE:
+      if (const auto *shape = geometry.SphereShape())
+        return gz::math::Vector3d(shape->Radius(), shape->Radius(), shape->Radius());
+      break;
+    case sdf::GeometryType::CONE:
+      if (const auto *shape = geometry.ConeShape())
+        return gz::math::Vector3d(shape->Radius(), shape->Radius(), shape->Length() / 2.0);
+      break;
+    case sdf::GeometryType::CAPSULE:
+      if (const auto *shape = geometry.CapsuleShape())
+        return gz::math::Vector3d(shape->Radius(), shape->Radius(),
+                                  shape->Length() / 2.0 + shape->Radius());
+      break;
+    default: break;
+  }
+  return std::nullopt;
+}
+
+void MergeAxisBox(gz::math::Vector3d &bmin, gz::math::Vector3d &bmax,
+                  const gz::math::AxisAlignedBox &box, bool &valid)
+{
+  if (!box.Min().IsFinite() || !box.Max().IsFinite() ||
+      box.Min().X() > box.Max().X() || box.Min().Y() > box.Max().Y() ||
+      box.Min().Z() > box.Max().Z())
+    return;
+  bmin.X(std::min(bmin.X(), box.Min().X()));
+  bmin.Y(std::min(bmin.Y(), box.Min().Y()));
+  bmin.Z(std::min(bmin.Z(), box.Min().Z()));
+  bmax.X(std::max(bmax.X(), box.Max().X()));
+  bmax.Y(std::max(bmax.Y(), box.Max().Y()));
+  bmax.Z(std::max(bmax.Z(), box.Max().Z()));
+  valid = true;
+}
+
+std::optional<gz::math::AxisAlignedBox> ComputeModelLocalBounds(
+  gz::sim::Entity model, const gz::math::Pose3d &modelPose,
+  const gz::sim::EntityComponentManager &ecm)
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  gz::math::Vector3d bmin(inf, inf, inf);
+  gz::math::Vector3d bmax(-inf, -inf, -inf);
+  bool valid = false;
+  const gz::math::Pose3d invModelPose = modelPose.Inverse();
+  for (const auto desc : ecm.Descendants(model))
+  {
+    if (ecm.Component<gz::sim::components::Link>(desc))
+    {
+      const gz::sim::Link link(desc);
+      const auto local = link.ComputeAxisAlignedBox(ecm);
+      if (local)
+      {
+        const auto relPose = invModelPose * gz::sim::worldPose(desc, ecm);
+        MergeAxisBox(bmin, bmax, gz::sim::transformAxisAlignedBox(*local, relPose), valid);
+      }
+    }
+    if (!ecm.Component<gz::sim::components::Visual>(desc))
+      continue;
+    const auto *geometry = ecm.Component<gz::sim::components::Geometry>(desc);
+    if (!geometry)
+      continue;
+    const auto relPose = invModelPose * gz::sim::worldPose(desc, ecm);
+    const auto localBox = geometry->Data().AxisAlignedBox(
+      [](const sdf::Mesh &mesh) { return gz::sim::meshAxisAlignedBox(mesh); });
+    if (localBox)
+    {
+      MergeAxisBox(bmin, bmax, gz::sim::transformAxisAlignedBox(*localBox, relPose), valid);
+      continue;
+    }
+    const auto half = GeometryHalfExtents(geometry->Data());
+    if (!half)
+      continue;
+    for (const double x : {-half->X(), half->X()})
+      for (const double y : {-half->Y(), half->Y()})
+        for (const double z : {-half->Z(), half->Z()})
+        {
+          const auto pt = relPose.Pos() + relPose.Rot().RotateVector({x, y, z});
+          bmin.X(std::min(bmin.X(), pt.X()));
+          bmin.Y(std::min(bmin.Y(), pt.Y()));
+          bmin.Z(std::min(bmin.Z(), pt.Z()));
+          bmax.X(std::max(bmax.X(), pt.X()));
+          bmax.Y(std::max(bmax.Y(), pt.Y()));
+          bmax.Z(std::max(bmax.Z(), pt.Z()));
+          valid = true;
+        }
+  }
+  if (!valid)
+    return std::nullopt;
+  return gz::math::AxisAlignedBox(bmin, bmax);
+}
+
+std::array<gz::math::Vector3d, 8> WorldCornersFromLocalBounds(
+  const gz::math::AxisAlignedBox &localBox, const gz::math::Pose3d &modelPose)
+{
+  std::array<gz::math::Vector3d, 8> corners{};
+  std::size_t idx = 0;
+  for (const double x : {localBox.Min().X(), localBox.Max().X()})
+    for (const double y : {localBox.Min().Y(), localBox.Max().Y()})
+      for (const double z : {localBox.Min().Z(), localBox.Max().Z()})
+        corners[idx++] = modelPose.Pos() + modelPose.Rot().RotateVector({x, y, z});
+  return corners;
+}
 
 struct TruthSnapshot
 {
@@ -198,6 +325,7 @@ private:
   // PostUpdate 只记录真值快照；图像线程和指令线程都不直接读取 ECM。
   std::mutex truthMutex_;
   std::deque<TruthSnapshot> truthHistory_;
+  std::unordered_map<gz::sim::Entity, gz::math::AxisAlignedBox> modelLocalBoundsCache_;
 
   // 计时
   double startTime_{-1.0};
@@ -657,8 +785,20 @@ void GimbalController::PostUpdate(
     if (entity == gz::sim::kNullEntity || entity == modelEntity_ ||
         !_ecm.HasEntity(entity))
       continue;
-    snapshot.targets.push_back(
-      TruthTargetPose{entity, name, gz::sim::worldPose(entity, _ecm).Pos()});
+    const auto modelPose = gz::sim::worldPose(entity, _ecm);
+    TruthTargetPose poseEntry{entity, name, modelPose.Pos(), false, {}};
+    auto it = modelLocalBoundsCache_.find(entity);
+    if (it == modelLocalBoundsCache_.end())
+    {
+      if (const auto localBox = ComputeModelLocalBounds(entity, modelPose, _ecm))
+        it = modelLocalBoundsCache_.emplace(entity, *localBox).first;
+    }
+    if (it != modelLocalBoundsCache_.end())
+    {
+      poseEntry.hasBounds = true;
+      poseEntry.worldCorners = WorldCornersFromLocalBounds(it->second, modelPose);
+    }
+    snapshot.targets.push_back(std::move(poseEntry));
   }
 
   std::lock_guard<std::mutex> lock(truthMutex_);
@@ -888,13 +1028,30 @@ void GimbalController::OnCommand(const gz::msgs::StringMsg &_msg)
         return;
       }
       const auto &target = selectedFrame->truthTargets[*selected];
-      result = this->control_.StartTruthTracking(
-        box, selectedFrame->bgr.cols, selectedFrame->bgr.rows);
+      const int frameW = selectedFrame->bgr.cols;
+      const int frameH = selectedFrame->bgr.rows;
+      std::array<double, 4> initNorm = box;
+      Box initBox = selection;
+      if (target.projected_box)
+      {
+        const auto initObs = MakeTruthObservation(
+          target, selection, target.depth, frameW, frameH, selectedFrame->seq);
+        if (initObs.status == TruthStatus::VISIBLE && initObs.box.w > 0.0 && initObs.box.h > 0.0)
+        {
+          initBox = initObs.box;
+          const double nx = std::clamp(initBox.x / frameW, 0.0, 1.0);
+          const double ny = std::clamp(initBox.y / frameH, 0.0, 1.0);
+          const double nw = std::clamp(initBox.w / frameW, 1e-6, 1.0 - nx);
+          const double nh = std::clamp(initBox.h / frameH, 1e-6, 1.0 - ny);
+          initNorm = {nx, ny, nw, nh};
+        }
+      }
+      result = this->control_.StartTruthTracking(initNorm, frameW, frameH);
       if (result.first)
       {
         boundTruthEntity_ = static_cast<gz::sim::Entity>(target.entity);
         boundTruthName_ = target.name;
-        truthInitialBox_ = selection;
+        truthInitialBox_ = initBox;
         truthInitialDepth_ = target.depth;
         targetLos_ = targetLosEstimator_.Reset("target_changed");
         targetLosName_ = boundTruthName_;
@@ -1179,10 +1336,28 @@ void GimbalController::PreUpdate(const gz::sim::UpdateInfo &_info,
         {
           const auto relative = snapshot->cameraPose.Rot().RotateVectorReverse(
             target.position - snapshot->cameraPose.Pos());
-          const auto projection = ProjectTruthTarget(
-            static_cast<std::uint64_t>(target.entity), target.name,
-            {relative.X(), relative.Y(), relative.Z()}, bgr.cols, bgr.rows,
-            cameraHfov_, cameraNear_, cameraFar_);
+          std::optional<TruthProjection> projection;
+          if (target.hasBounds)
+          {
+            std::array<Vec3, 8> sensorCorners{};
+            for (std::size_t i = 0; i < target.worldCorners.size(); ++i)
+            {
+              const auto cornerRel = snapshot->cameraPose.Rot().RotateVectorReverse(
+                target.worldCorners[i] - snapshot->cameraPose.Pos());
+              sensorCorners[i] = {cornerRel.X(), cornerRel.Y(), cornerRel.Z()};
+            }
+            projection = ProjectTruthTargetBounds(
+              static_cast<std::uint64_t>(target.entity), target.name,
+              {relative.X(), relative.Y(), relative.Z()}, sensorCorners,
+              bgr.cols, bgr.rows, cameraHfov_, cameraNear_, cameraFar_);
+          }
+          else
+          {
+            projection = ProjectTruthTarget(
+              static_cast<std::uint64_t>(target.entity), target.name,
+              {relative.X(), relative.Y(), relative.Z()}, bgr.cols, bgr.rows,
+              cameraHfov_, cameraNear_, cameraFar_);
+          }
           if (projection)
             truthTargets.push_back(*projection);
         }
@@ -1493,16 +1668,33 @@ void GimbalController::PublishTelemetry(double _now, const JointSample &_js,
   if (!this->processedFrames_.empty())
   {
     const auto &processed = this->processedFrames_.back();
+    const int candW = processed.bgr.cols > 0 ? processed.bgr.cols : _width;
+    const int candH = processed.bgr.rows > 0 ? processed.bgr.rows : _height;
     bool first = true;
     for (const auto &candidate : processed.truthTargets)
     {
       if (!first)
         os << ",";
       first = false;
+      const auto obs = MakeTruthObservation(
+        candidate, {0.0, 0.0, kTruthMinBoxPx, kTruthMinBoxPx}, candidate.depth,
+        candW, candH, processed.seq);
+      const bool visible = obs.status == TruthStatus::VISIBLE;
       os << "{\"name\":\"" << json::Escape(candidate.name)
          << "\",\"center_px\":[" << Num(candidate.center_x, 1) << ","
          << Num(candidate.center_y, 1) << "],\"depth\":"
-         << Num(candidate.depth, 3) << ",\"frame_seq\":" << processed.seq << "}";
+         << Num(candidate.depth, 3) << ",\"frame_seq\":" << processed.seq
+         << ",\"valid\":" << (visible ? "true" : "false") << ",\"box_px\":";
+      if (visible)
+      {
+        os << "[" << Num(obs.box.x, 1) << "," << Num(obs.box.y, 1) << ","
+           << Num(obs.box.w, 1) << "," << Num(obs.box.h, 1) << "]";
+      }
+      else
+      {
+        os << "null";
+      }
+      os << "}";
     }
   }
   os << "]";

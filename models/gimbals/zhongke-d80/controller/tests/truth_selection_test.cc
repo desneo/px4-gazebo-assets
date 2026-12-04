@@ -42,5 +42,15 @@ int main(){
   const auto b=ProjectTruthTargetCalibrated(2,"b",{50,-1,1},1920,1080,2000,4000,960,540,.005,30000);
   Check(a && b && std::abs((b->center_x-960)-2*(a->center_x-960))<1e-10 &&
         std::abs((b->center_y-540)-2*(a->center_y-540))<1e-10,"焦距翻倍投影使用同源双向内参");
+  std::array<Vec3,8> corners80{};
+  std::size_t ci=0;
+  for(double dx:{-0.2,0.2}) for(double dy:{-0.5,0.5}) for(double dz:{-0.075,0.075})
+    corners80[ci++]={80.0+dx,dy,dz};
+  const auto pb80=ProjectTruthTargetCalibratedBounds(9,"xiaobianfu",{80,0,0},corners80,1920,1080,2800,2800,960,540,.005,30000);
+  Check(pb80 && pb80->projected_box.has_value(),"三维包围盒应生成 projected_box");
+  const auto ob80=MakeTruthObservation(*pb80,{0,0,120,90},80,1920,1080,10);
+  const double expW80=2800.0*1.0/79.8+2.0*kTruthProjectedBoxPaddingPx;
+  Check(ob80.status==TruthStatus::VISIBLE && std::abs(ob80.box.w-expW80)<0.2 &&
+        std::abs(ob80.box.h-kTruthMinBoxPx)<0.01,"三维投影观测框应贴合真实机身并应用最小门限");
   std::cout<<"中科候选投影与发现距离契约通过\n";
 }

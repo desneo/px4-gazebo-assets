@@ -42,7 +42,7 @@ std::optional<TruthProjection> ProjectTruthTarget(
   const double v = height / 2.0 - focal * p.z / p.x;
   if (!std::isfinite(u) || !std::isfinite(v))
     return std::nullopt;
-  return TruthProjection{entity, name, u, v, p.x, std::hypot(p.x, p.y, p.z)};
+  return TruthProjection{entity, name, u, v, p.x, std::hypot(p.x, p.y, p.z), std::nullopt};
 }
 
 std::optional<TruthProjection> ProjectTruthTargetCalibrated(
@@ -59,8 +59,53 @@ std::optional<TruthProjection> ProjectTruthTargetCalibrated(
   const double u = cx - fx * p.y / p.x;
   const double v = cy - fy * p.z / p.x;
   if (!std::isfinite(u) || !std::isfinite(v)) return std::nullopt;
-  return TruthProjection{entity, name, u, v, p.x, std::hypot(p.x, p.y, p.z)};
+  return TruthProjection{entity, name, u, v, p.x, std::hypot(p.x, p.y, p.z), std::nullopt};
 }
+
+std::optional<TruthProjection> ProjectTruthTargetCalibratedBounds(
+  std::uint64_t entity, const std::string &name, const Vec3 &p,
+  const std::array<Vec3, 8> &sensorCorners,
+  int width, int height, double fx, double fy, double cx, double cy,
+  double nearClip, double farClip)
+{
+  auto base = ProjectTruthTargetCalibrated(
+    entity, name, p, width, height, fx, fy, cx, cy, nearClip, farClip);
+  if (!base)
+    return std::nullopt;
+  double minU = std::numeric_limits<double>::infinity();
+  double maxU = -std::numeric_limits<double>::infinity();
+  double minV = std::numeric_limits<double>::infinity();
+  double maxV = -std::numeric_limits<double>::infinity();
+  int validCorners = 0;
+  for (const auto &corner : sensorCorners)
+  {
+    if (!std::isfinite(corner.x) || !std::isfinite(corner.y) ||
+        !std::isfinite(corner.z) || corner.x < nearClip)
+      continue;
+    const double u = cx - fx * corner.y / corner.x;
+    const double v = cy - fy * corner.z / corner.x;
+    if (!std::isfinite(u) || !std::isfinite(v))
+      continue;
+    minU = std::min(minU, u);
+    maxU = std::max(maxU, u);
+    minV = std::min(minV, v);
+    maxV = std::max(maxV, v);
+    ++validCorners;
+  }
+  if (validCorners > 0 && maxU > 0.0 && minU < static_cast<double>(width) &&
+      maxV > 0.0 && minV < static_cast<double>(height))
+  {
+    const double rawLeft = std::clamp(minU, 0.0, static_cast<double>(width));
+    const double rawTop = std::clamp(minV, 0.0, static_cast<double>(height));
+    const double rawRight = std::clamp(maxU, 0.0, static_cast<double>(width));
+    const double rawBottom = std::clamp(maxV, 0.0, static_cast<double>(height));
+    base->projected_box = Box{
+      rawLeft, rawTop, std::max(0.0, rawRight - rawLeft),
+      std::max(0.0, rawBottom - rawTop)};
+  }
+  return base;
+}
+
 double CanonicalDiscoveryRange(double range, double maxRange)
 {
   if (!std::isfinite(range) || !std::isfinite(maxRange) || range <= 0 || maxRange <= 0 ||
@@ -125,10 +170,37 @@ TruthObservation MakeTruthObservation(
   observation.frame_seq = frameSeq;
   if (width <= 0 || height <= 0 || projection.center_x < 0 || projection.center_x >= width ||
       projection.center_y < 0 || projection.center_y >= height ||
-      initialBox.w <= 0 || initialBox.h <= 0 ||
-      !std::isfinite(initialDepth) || initialDepth <= 0 ||
       !std::isfinite(projection.depth) || projection.depth <= 0 ||
       !std::isfinite(projection.center_x) || !std::isfinite(projection.center_y))
+    return observation;
+
+  // 优先采用目标真实三维包围盒的像素投影，贴合实际机身轮廓并保留最小可见门限。
+  if (projection.projected_box)
+  {
+    const Box &raw = *projection.projected_box;
+    if (!std::isfinite(raw.x) || !std::isfinite(raw.y) ||
+        !std::isfinite(raw.w) || !std::isfinite(raw.h) ||
+        raw.w < 0.0 || raw.h < 0.0)
+      return observation;
+    const double bx = raw.x + raw.w / 2.0;
+    const double by = raw.y + raw.h / 2.0;
+    const double boxW = std::max(raw.w + 2.0 * kTruthProjectedBoxPaddingPx, kTruthMinBoxPx);
+    const double boxH = std::max(raw.h + 2.0 * kTruthProjectedBoxPaddingPx, kTruthMinBoxPx);
+    const double left = std::clamp(bx - boxW / 2.0, 0.0, static_cast<double>(width));
+    const double top = std::clamp(by - boxH / 2.0, 0.0, static_cast<double>(height));
+    const double right = std::clamp(bx + boxW / 2.0, 0.0, static_cast<double>(width));
+    const double bottom = std::clamp(by + boxH / 2.0, 0.0, static_cast<double>(height));
+    if (right <= left || bottom <= top)
+      return observation;
+    observation.status = TruthStatus::VISIBLE;
+    observation.box = {left, top, right - left, bottom - top};
+    observation.center_x = projection.center_x;
+    observation.center_y = projection.center_y;
+    return observation;
+  }
+
+  if (initialBox.w <= 0 || initialBox.h <= 0 ||
+      !std::isfinite(initialDepth) || initialDepth <= 0)
     return observation;
 
   const double scale = initialDepth / projection.depth;

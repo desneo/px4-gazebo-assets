@@ -1124,20 +1124,7 @@ class GCS:
             if stale:
                 lines.append("遥测超时" if _HAVE_PIL else "TELEMETRY STALE")
                 colors.append((0, 0, 255))
-            if tracking and frame.gate_w > 0 and plugin_lens == self.active:
-                source_w, source_h = self.source_size
-                cx = float(frame.gate_x) * source_w / WIDTH
-                cy = float(frame.gate_y) * source_h / HEIGHT
-                gw = float(frame.gate_w) * source_w / WIDTH
-                gh = float(frame.gate_h) * source_h / HEIGHT
-                vx, vy = self._source_to_view(cx, cy)
-                vw = gw * self.view_scale_x
-                vh = gh * self.view_scale_y
-                x0 = int(vx - vw / 2.0)
-                y0 = int(vy - vh / 2.0)
-                x1 = int(vx + vw / 2.0)
-                y1 = int(vy + vh / 2.0)
-                cv2.rectangle(image, (x0, y0), (x1, y1), (0, 255, 0), 2)
+            # 检测框（红）与锁定框（白十字）由导引头 RTSP 视频流直接烧录，客户端不再重复绘制。
         if self.joystick:
             yaw, pitch = self.joystick_values
             lines.append(f"摇杆: yaw {20 * yaw:+.1f}  pitch {20 * pitch:+.1f} °/s"

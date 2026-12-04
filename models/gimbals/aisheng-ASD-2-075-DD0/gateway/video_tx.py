@@ -1,4 +1,4 @@
-"""Gazebo 相机帧 -> NVENC H.264 -> RTP over UDP。"""
+"""Gazebo 相机帧 -> OpenCV 检测/锁定框叠加 -> NVENC H.264 -> RTP over UDP。"""
 from __future__ import annotations
 
 import queue
@@ -11,6 +11,8 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 
 from gz.msgs10.image_pb2 import Image  # noqa: E402
+
+from gateway.video_overlay import apply_video_overlay  # noqa: E402
 
 Gst.init(None)
 
@@ -30,13 +32,20 @@ ENCODE_LAUNCH = (
 class VideoSender:
     def __init__(self, node, topic: str, host: str, port: int,
                  width: int = 1920, height: int = 1080, fps: int = 30,
-                 bitrate_kbps: int = 8000):
+                 bitrate_kbps: int = 8000, overlay_timeout_s: float = 1.0):
         self.node = node
         self.topic = topic
         self.width = width
         self.height = height
         self.fps = fps
         self.port = port
+        self.overlay_timeout_s = float(overlay_timeout_s)
+        self._overlay_lock = threading.Lock()
+        self._osd_mode = "full"
+        self._tracking_box = None
+        self._detection_boxes: tuple = ()
+        self._overlay_mono = 0.0
+
         self._mailbox: queue.Queue = queue.Queue(maxsize=1)
         self._closing = False
         self._seq = 0
@@ -62,6 +71,22 @@ class VideoSender:
         self.node.subscribe(Image, topic, self._on_image)
         threading.Thread(target=self._push_loop, daemon=True).start()
         threading.Thread(target=self._watchdog_loop, daemon=True).start()
+
+    def set_overlay(self, *, tracking_box=None, detection_boxes=(), osd_mode: str = "full") -> None:
+        if osd_mode not in ("full", "half", "off"):
+            osd_mode = "full"
+        with self._overlay_lock:
+            self._osd_mode = osd_mode
+            self._tracking_box = tuple(tracking_box) if tracking_box is not None else None
+            self._detection_boxes = tuple(tuple(box) for box in detection_boxes)[:4]
+            self._overlay_mono = time.monotonic()
+
+    def _snapshot_overlay(self) -> tuple[str, tuple | None, tuple]:
+        now = time.monotonic()
+        with self._overlay_lock:
+            if self._overlay_mono <= 0.0 or now - self._overlay_mono > self.overlay_timeout_s:
+                return self._osd_mode, None, ()
+            return self._osd_mode, self._tracking_box, self._detection_boxes
 
     def _on_bus_message(self, _bus, message):
         if message.type == Gst.MessageType.ERROR:
@@ -101,7 +126,14 @@ class VideoSender:
                 _seq, data, t0 = self._mailbox.get(timeout=0.2)
             except queue.Empty:
                 continue
-            buf = Gst.Buffer.new_wrapped(bytes(data))
+            osd_mode, tracking_box, detection_boxes = self._snapshot_overlay()
+            frame_bytes = apply_video_overlay(
+                bytes(data), self.width, self.height,
+                tracking_box=tracking_box,
+                detection_boxes=detection_boxes,
+                osd_mode=osd_mode,
+            )
+            buf = Gst.Buffer.new_wrapped(frame_bytes)
             if self._base_pts is None:
                 self._base_pts = t0
             buf.pts = int(max(0.0, t0 - self._base_pts) * Gst.SECOND)
@@ -115,26 +147,34 @@ class VideoSender:
                 self._pushed_once = True
                 print(f"[video:{self.port}] 首次 push ret={ret}", flush=True)
             if dt > 1.0:
-                print(f"[video:{self.port}] 编码推送阻塞 {dt:.1f}s", flush=True)
-            if ret != Gst.FlowReturn.OK:
-                print(f"[video:{self.port}] push-buffer 返回 {ret}", flush=True)
+                print(f"[video:{self.port}] 编码阻塞 {dt:.1f}s，重建管线", flush=True)
+                self._restart()
 
     def _watchdog_loop(self) -> None:
         while not self._closing:
             time.sleep(1.0)
             now = time.monotonic()
             if now - self._last_stats >= 5.0:
-                elapsed = now - self._last_stats
-                print(f"[video:{self.port}] 图像 "
-                      f"{(self._seq - self._last_stats_seq) / elapsed:.1f} fps，编码 "
-                      f"{(self._pushed - self._last_stats_pushed) / elapsed:.1f} fps，"
-                      f"丢弃 {self._dropped}", flush=True)
+                dt = now - self._last_stats
+                in_fps = (self._seq - self._last_stats_seq) / dt
+                out_fps = (self._pushed - self._last_stats_pushed) / dt
+                print(f"[video:{self.port}] 图像 {in_fps:.1f} fps，"
+                      f"编码 {out_fps:.1f} fps，丢弃 {self._dropped}", flush=True)
                 self._last_stats = now
                 self._last_stats_seq = self._seq
                 self._last_stats_pushed = self._pushed
-            if self._last_frame and now - self._last_frame > 5.0:
-                self._last_frame = 0.0
-                print(f"[video:{self.port}] 5 s 无新图像", flush=True)
+            if self._last_frame and now - self._last_push_done > 5.0:
+                print(f"[video:{self.port}] 看门狗：5s 无推送，重建管线", flush=True)
+                self._restart()
+
+    def _restart(self) -> None:
+        if self._closing:
+            return
+        self.pipeline.set_state(Gst.State.NULL)
+        time.sleep(0.2)
+        self.pipeline.set_state(Gst.State.PLAYING)
+        self._base_pts = None
+        self._last_push_done = time.monotonic()
 
     def close(self) -> None:
         self._closing = True

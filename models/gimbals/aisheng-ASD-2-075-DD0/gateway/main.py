@@ -36,6 +36,8 @@ class Gateway:
         self.node = Node()
         self.command_pub = self.node.advertise(
             f"{args.topic_prefix}/command", StringMsg)
+        self.overlay_topic = f"{args.topic_prefix}/video_overlay"
+        self.overlay_pub = self.node.advertise(self.overlay_topic, StringMsg)
 
         self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -64,6 +66,7 @@ class Gateway:
         self.manual_until = 0.0
         self.manual_active = False
         self.zoom = 1
+        self.osd_mode = "full"
         self.active_lens = "wide"
         self.pending_lens: str | None = None
         self.rx_telemetry = 0
@@ -102,7 +105,10 @@ class Gateway:
         topic = self.image_topic if lens == "wide" else self.tele_image_topic
         command = [
             sys.executable, "-m", "gateway.video_worker",
-            "--topic", topic, "--host", "127.0.0.1",
+            "--topic", topic,
+            "--overlay-topic", self.overlay_topic,
+            "--lens", lens,
+            "--host", "127.0.0.1",
             "--port", str(self.args.video_port),
             "--width", str(self.args.video_width),
             "--height", str(self.args.video_height),
@@ -225,6 +231,7 @@ class Gateway:
                 self.pending_lens = None
         frame = self._build_telemetry(data)
         self._send_telemetry(frame)
+        self._publish_video_overlay(data)
         if self.args.verbose and time.monotonic() - self.last_status_log >= 2.0:
             with self.lock:
                 rx = self.rx_telemetry
@@ -391,6 +398,75 @@ class Gateway:
             timestamp_ms=timestamp_ms,
         )
 
+    def _extract_video_overlay(self, data: dict) -> dict:
+        with self.lock:
+            recog = self.recognition_enabled
+            osd_mode = self.osd_mode
+            active_lens = self.active_lens
+        tracking = data.get("tracking", {}) if isinstance(data, dict) else {}
+        target = data.get("target", {}) if isinstance(data, dict) else {}
+        miss = target.get("miss", {}) if isinstance(target, dict) else {}
+        tracking_valid = (
+            data.get("mode") == "TRACK"
+            and tracking.get("state") == "TRACK"
+            and bool(target.get("valid"))
+            and bool(miss.get("valid"))
+        )
+        raw_box = target.get("box_px")
+        tracking_box = (
+            [float(raw_box[0]), float(raw_box[1]), float(raw_box[2]), float(raw_box[3])]
+            if tracking_valid and isinstance(raw_box, list) and len(raw_box) == 4
+            else None
+        )
+        detection_boxes: list[list[float]] = []
+        locked_name = target.get("entity_name") if tracking_valid else None
+        if recog and isinstance(data, dict):
+            frame_info = data.get("frame", {})
+            width = int(frame_info.get("width") or self.args.video_width or 1920)
+            height = int(frame_info.get("height") or self.args.video_height or 1080)
+            visible = []
+            for cand in data.get("truth_candidates", []):
+                if not isinstance(cand, dict):
+                    continue
+                if locked_name and cand.get("name") == locked_name:
+                    continue
+                center = cand.get("center_px", [])
+                if not (isinstance(center, list) and len(center) == 2):
+                    continue
+                cx, cy = float(center[0]), float(center[1])
+                if not (0.0 <= cx < width and 0.0 <= cy < height):
+                    continue
+                cbox = cand.get("box_px")
+                if isinstance(cbox, list) and len(cbox) == 4:
+                    box = [float(cbox[0]), float(cbox[1]), float(cbox[2]), float(cbox[3])]
+                else:
+                    bw = min(float(self.args.track_box_w), float(width))
+                    bh = min(float(self.args.track_box_h), float(height))
+                    bx = clamp(cx - bw / 2.0, 0.0, width - bw)
+                    by = clamp(cy - bh / 2.0, 0.0, height - bh)
+                    box = [bx, by, bw, bh]
+                dist2 = (cx - width / 2.0) ** 2 + (cy - height / 2.0) ** 2
+                visible.append((dist2, box))
+            visible.sort(key=lambda item: item[0])
+            detection_boxes = [box for _dist2, box in visible[:4]]
+        return {
+            "lens": active_lens,
+            "osd_mode": osd_mode,
+            "tracking_box": tracking_box,
+            "detection_boxes": detection_boxes,
+        }
+
+    def _publish_video_overlay(self, data: dict | None = None) -> None:
+        if not getattr(self.args, "video", False):
+            return
+        if data is None:
+            with self.lock:
+                data = dict(self.latest) if self.latest else {}
+        payload = self._extract_video_overlay(data)
+        msg = StringMsg()
+        msg.data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        self.overlay_pub.publish(msg)
+
     def _send_telemetry(self, frame: proto.TelemetryFrame) -> None:
         with self.lock:
             sock = self.client_sock
@@ -475,12 +551,14 @@ class Gateway:
             with self.lock:
                 self.recognition_enabled = True
                 self.target_algo = 2
+            self._publish_video_overlay()
             self._log("自主识别开启")
         elif cmd == proto.CMD_AUTO_RECOGNITION_OFF:
             with self.lock:
                 self.recognition_enabled = False
                 self.auto_lock = False
                 self.target_algo = 0
+            self._publish_video_overlay()
             self._log("自主识别关闭")
         elif cmd == proto.CMD_TARGET_FIXED:
             with self.lock:
@@ -566,6 +644,21 @@ class Gateway:
             self._publish({"cmd": "stop"})
             self._publish({"cmd": "set_camera", "sensor": lens})
             self._log(f"镜头切换 -> {lens}")
+        elif cmd == proto.CMD_OSD_ON:
+            with self.lock:
+                self.osd_mode = "full"
+            self._publish_video_overlay()
+            self._log("OSD 完整显示")
+        elif cmd == proto.CMD_OSD_HALF:
+            with self.lock:
+                self.osd_mode = "half"
+            self._publish_video_overlay()
+            self._log("OSD 半消隐（仅保留锁定框）")
+        elif cmd == proto.CMD_OSD_OFF:
+            with self.lock:
+                self.osd_mode = "off"
+            self._publish_video_overlay()
+            self._log("OSD 全消隐")
         elif cmd in (proto.CMD_SERVO_TRACK_ON, proto.CMD_SERVO_TRACK_OFF):
             self._log("伺服跟踪" + ("开启" if cmd == proto.CMD_SERVO_TRACK_ON else "关闭"))
         else:

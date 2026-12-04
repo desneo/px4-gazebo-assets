@@ -44,6 +44,7 @@ class BridgeCore:
         self.lock = threading.RLock()
         self.mode = 'IDLE'
         self.selection_mode = 'OFF'
+        self.detection_enabled = False
         self.tracking_state = 'IDLE'
         self.bound_name = None
         self.bound_id = None
@@ -121,8 +122,23 @@ class BridgeCore:
             cmd = frame['cmd']
             if cmd == protocol.CMD_NOP:
                 return True
+            if cmd == protocol.CMD_DETECTION_ON:
+                self.detection_enabled = True
+                self.last_result = {'command': cmd, 'state': '目标检测已开启'}
+                self.diagnostics()
+                return True
+            if cmd == protocol.CMD_DETECTION_OFF:
+                self.detection_enabled = False
+                self.last_result = {'command': cmd, 'state': '目标检测已关闭'}
+                if self.selection_mode == 'AUTO':
+                    self._cancel_selection('关闭目标检测退出自动锁定')
+                    self.mode = 'IDLE'
+                    self._emit('stop')
+                self.diagnostics()
+                return True
             if cmd == protocol.CMD_AUTO_LOCK and self.selection_mode == 'AUTO':
                 # 无序号的自动开启命令须幂等；续租不能抢占健康绑定。
+                self.detection_enabled = True
                 return True
             self.last_result = {'command': cmd, 'state': '已发送至组件内部控制'}
             self._cancel_selection('人工接管')
@@ -145,6 +161,8 @@ class BridgeCore:
             elif cmd in (protocol.CMD_POINT_TRACK, protocol.CMD_AUTO_LOCK):
                 self._emit('stop')
                 self.selection_mode = 'POINT' if cmd == protocol.CMD_POINT_TRACK else 'AUTO'
+                if cmd == protocol.CMD_AUTO_LOCK:
+                    self.detection_enabled = True
                 self.mode = 'TRACK'
                 self.tracking_state = 'AUTO_WAIT' if self.selection_mode == 'AUTO' else 'LOST'
                 point = None if self.selection_mode == 'AUTO' else (
@@ -239,7 +257,7 @@ class BridgeCore:
                 if camera_ok and not fault:
                     self.initialized = True
                 self_check = (0x80 if self.initialized else 0) | (0x02 if fault else 0) | (0 if camera_ok else 1)
-                fields = dict(status1=4 if valid else 0,
+                fields = dict(status1=(4 if valid else 0) | (8 if self.detection_enabled else 0),
                     status2=8 if data.get('motor_enabled') is True and not fault else 0, status3=0,
                     zoom=self.config['optics']['focal_length_mm'] / self.config['optics']['reference_focal_length_mm'],
                     offset_x=offset[0] if valid else 0.0, offset_y=-offset[1] if valid else 0.0,
@@ -264,6 +282,41 @@ class BridgeCore:
                 self.reason = '组件遥测已过期'
                 self._emit('stop')
                 self.diagnostics()
+
+    def video_overlay(self):
+        with self.lock:
+            data = self.latest if self._fresh() and isinstance(self.latest, dict) else {}
+            target = data.get('target', {}) if isinstance(data.get('target'), dict) else {}
+            raw_box = target.get('box_px')
+            tracking_box = (
+                [float(raw_box[0]), float(raw_box[1]), float(raw_box[2]), float(raw_box[3])]
+                if self.target_valid and isinstance(raw_box, (list, tuple)) and len(raw_box) == 4
+                else None
+            )
+            detection_boxes = []
+            if self.detection_enabled and data:
+                width = float(self.config['optics']['width_px'])
+                height = float(self.config['optics']['height_px'])
+                locked_id = self.bound_id if self.target_valid else None
+                locked_name = self.bound_name if self.target_valid else None
+                visible = []
+                for cand in data.get('truth_candidates', []):
+                    if not isinstance(cand, dict) or cand.get('valid') is not True:
+                        continue
+                    if locked_id is not None and cand.get('entity_id') == locked_id:
+                        continue
+                    if locked_name and cand.get('name') == locked_name:
+                        continue
+                    cbox = cand.get('box_px')
+                    if not (isinstance(cbox, (list, tuple)) and len(cbox) == 4):
+                        continue
+                    cx = float(cbox[0]) + float(cbox[2]) / 2.0
+                    cy = float(cbox[1]) + float(cbox[3]) / 2.0
+                    dist2 = (cx - width / 2.0) ** 2 + (cy - height / 2.0) ** 2
+                    visible.append((dist2, [float(cbox[0]), float(cbox[1]), float(cbox[2]), float(cbox[3])]))
+                visible.sort(key=lambda item: item[0])
+                detection_boxes = [box for _dist2, box in visible[:4]]
+            return tracking_box, detection_boxes
 
     def diagnostics(self):
         data = self.latest or {}
@@ -318,6 +371,9 @@ class Gateway:
 
     def _diagnostic(self, payload):
         self.diagnostic_pub.publish(self.StringMsg(data=json.dumps(payload, ensure_ascii=False, allow_nan=False)))
+        if self.video is not None:
+            tracking_box, detection_boxes = self.core.video_overlay()
+            self.video.set_overlay(tracking_box=tracking_box, detection_boxes=detection_boxes)
 
     def _on_telemetry(self, msg):
         try:

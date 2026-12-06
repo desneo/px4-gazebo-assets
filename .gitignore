@@ -3,7 +3,7 @@ __pycache__/
 *.pyc
 runs/
 assembledmodels/rocket_two_axis_pod/runtime/
-assembledmodels/rocket_aisheng_seeker/runtime/
+assembledmodels/rocket_aisheng_d75/runtime/
 assembledmodels/rocket_zhongke_d80/runtime/
 
 # spec-kit 产物不入库
@@ -11,7 +11,7 @@ assembledmodels/rocket_zhongke_d80/runtime/
 specs/
 
 models/gimbals/two_axis_pod/controller/build/
-models/gimbals/aisheng-ASD-2-075-DD0/controller/build/
+models/gimbals/aisheng-D75/controller/build/
 .venv-windows/
 .venv-linux/
 .opencode

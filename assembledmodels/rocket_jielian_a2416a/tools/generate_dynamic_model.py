@@ -29,7 +29,7 @@ def load_module(name, path):
 
 appearance = load_module("rocket_jielian_appearance", ROOT / "tools/generate_model.py")
 generic = load_module("rocket_aisheng_dynamic_helpers",
-                      REPO / "assembledmodels/rocket_aisheng_seeker/tools/generate_dynamic_model.py")
+                      REPO / "assembledmodels/rocket_aisheng_d75/tools/generate_dynamic_model.py")
 generic.NAME = NAME
 native = generic.native
 
@@ -183,7 +183,7 @@ def generate(output_dir, *, airframe_id=None, topic_prefix=None):
         config["source_model"].find("model"), root.find("model"), config["px4_parameters"])
     airframe_text = generic.assembly_airframe(
         config["airframe_text"], hover["px4_hover_thrust"], reference["parameters"], config["px4_overrides"])
-    airframe_text = airframe_text.replace("Gazebo rocket with aisheng seeker",
+    airframe_text = airframe_text.replace("Gazebo rocket with aisheng D75 seeker",
                                           "Gazebo rocket with A2416A strapdown seeker")
     parameters = native.parameter_values(airframe_text)
     model = root.find("model")

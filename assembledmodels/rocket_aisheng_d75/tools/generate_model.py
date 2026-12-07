@@ -16,7 +16,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 ROCKET = REPO / 'models/vehicles/rocket_racing_quad'
-POD = REPO / 'models/gimbals/aisheng-D75'
+POD = REPO / 'models/gimbals/aisheng-d75'
 NAME = 'rocket_aisheng_d75'
 _kinematics_spec = importlib.util.spec_from_file_location('rocket_pod_kinematics', ROOT / 'tools/pod_kinematics.py')
 kinematics = importlib.util.module_from_spec(_kinematics_spec)

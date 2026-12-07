@@ -1,6 +1,6 @@
-# aisheng-D75 两轴导引头仿真组件
+# aisheng-d75 两轴导引头仿真组件
 
-本目录提供 aisheng-D75 两轴导引头的 Gazebo 模型、标准二进制 UDP 网关、单路 RTSP 视频和配套上位机。当前已实现：
+本目录提供 aisheng-d75 两轴导引头的 Gazebo 模型、标准二进制 UDP 网关、单路 RTSP 视频和配套上位机。当前已实现：
 
 - 复制 `two_axis_pod` 的壳体、球头和两轴机械结构，原 `two_axis_pod` 不动；
 - 内部机械零位朝上、整机绕 Y 轴 +90° 安装后的前视两轴运动；
@@ -107,41 +107,41 @@ RTSP 使用 H.264，传输层为 RTP over UDP；RTSP 服务固定挂载 `/aishen
 
 ```bash
 # 首次或修改 controller 后构建
-cmake -S models/gimbals/aisheng-D75/controller \
-  -B models/gimbals/aisheng-D75/controller/build \
+cmake -S models/gimbals/aisheng-d75/controller \
+  -B models/gimbals/aisheng-d75/controller/build \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build models/gimbals/aisheng-D75/controller/build -j4
+cmake --build models/gimbals/aisheng-d75/controller/build -j4
 
 # 单独启动地面站（网关与视频服务需已启动）
-bash models/gimbals/aisheng-D75/ground_station/run.sh
+bash models/gimbals/aisheng-d75/ground_station/run.sh
 
 # 查看地面站参数
-bash models/gimbals/aisheng-D75/ground_station/run.sh --help
+bash models/gimbals/aisheng-d75/ground_station/run.sh --help
 
 # 完整演示：Gazebo GUI + 二进制网关 + 单路 RTSP + 上位机
-bash models/gimbals/aisheng-D75/tests/run_demo.sh
+bash models/gimbals/aisheng-d75/tests/run_demo.sh
 
 # 不打开 Gazebo GUI，只保留上位机视频/遥测
-bash models/gimbals/aisheng-D75/tests/run_demo.sh --headless
+bash models/gimbals/aisheng-d75/tests/run_demo.sh --headless
 
 # 仅关闭地面站；仿真、网关与视频服务继续运行
-bash models/gimbals/aisheng-D75/ground_station/stop.sh
+bash models/gimbals/aisheng-d75/ground_station/stop.sh
 
 # 同时让 target_aircraft 按默认航线运动
-bash models/gimbals/aisheng-D75/tests/run_demo.sh --move
+bash models/gimbals/aisheng-d75/tests/run_demo.sh --move
 
 # 保存一张包含底部控制面板的上位机截图后继续运行
-bash models/gimbals/aisheng-D75/tests/run_demo.sh --headless \
+bash models/gimbals/aisheng-d75/tests/run_demo.sh --headless \
   --snapshot /tmp/aisheng_gcs_ui.png
 
 # 仅外观/转动预览，并自动做 30 s 两轴扫掠
-bash models/gimbals/aisheng-D75/tests/run_preview.sh
+bash models/gimbals/aisheng-d75/tests/run_preview.sh
 
 # 只看模型，不自动扫掠
-bash models/gimbals/aisheng-D75/tests/run_preview.sh --no-sweep
+bash models/gimbals/aisheng-d75/tests/run_preview.sh --no-sweep
 
 # 25°/s 视线角速度验收（自动启动动态目标世界和网关）
-bash models/gimbals/aisheng-D75/tests/run_los25.sh
+bash models/gimbals/aisheng-d75/tests/run_los25.sh
 ```
 
 `ground_station/config.ini` 的 `control_port=8001` 是地面站的控制目的端口，`run_demo.sh` 启动的网关跟随该值；地面站本地端口自动分配。`[forward]` 保存 JSON 目的地址，`[binary_forward]` 保存原始帧目的地址，分别可用 `--forward-host/--forward-port` 和 `--binary-forward-host/--binary-forward-port` 覆盖。两套按钮启动时均关闭，可同时开启，编辑任一地址只停止对应输出。
@@ -166,7 +166,7 @@ bash models/gimbals/aisheng-D75/tests/run_los25.sh
 无界面自检（需要网关和 Gazebo 已启动）：
 
 ```bash
-bash models/gimbals/aisheng-D75/ground_station/run.sh \
+bash models/gimbals/aisheng-d75/ground_station/run.sh \
   --selftest 5
 ```
 
@@ -175,7 +175,7 @@ bash models/gimbals/aisheng-D75/ground_station/run.sh \
 上位机默认读取 `ground_station/config.ini`，命令行参数可覆盖。保存当前连接/视频/镜头配置：
 
 ```bash
-bash models/gimbals/aisheng-D75/ground_station/run.sh \
+bash models/gimbals/aisheng-d75/ground_station/run.sh \
   --host 127.0.0.1 --control-port 8001 --save-config
 ```
 
@@ -185,7 +185,7 @@ bash models/gimbals/aisheng-D75/ground_station/run.sh \
 export GZ_PARTITION=<启动脚本打印的分区>
 
 # 让 target_aircraft 按默认航线运动 30 s
-.venv-linux/bin/python models/gimbals/aisheng-D75/tests/move_target.py \
+.venv-linux/bin/python models/gimbals/aisheng-d75/tests/move_target.py \
   --duration 30
 ```
 
@@ -195,14 +195,14 @@ export GZ_PARTITION=<启动脚本打印的分区>
 export GZ_PARTITION=<启动脚本打印的分区>
 
 # yaw 以 30°/s 转 2 s，pitch 0；松手自动停车
-.venv-linux/bin/python models/gimbals/aisheng-D75/tests/command.py \
+.venv-linux/bin/python models/gimbals/aisheng-d75/tests/command.py \
   manual 30 0 --duration 2
 
 # 两轴回机械零位（载机前视）
-.venv-linux/bin/python models/gimbals/aisheng-D75/tests/command.py home
+.venv-linux/bin/python models/gimbals/aisheng-d75/tests/command.py home
 
 # 立即停止
-.venv-linux/bin/python models/gimbals/aisheng-D75/tests/command.py stop
+.venv-linux/bin/python models/gimbals/aisheng-d75/tests/command.py stop
 ```
 
 手动指令是**角速度**，单位 °/s；`yaw` 右正、`pitch` 上正。持续发送由 `command.py` 的 `--duration` 控制，插件在 0.5 s 无新指令时自动停车。
@@ -232,7 +232,7 @@ gz service --service /gui/camera/view_control/sensitivity \
 
 ```bash
 export GZ_PARTITION=<启动脚本打印的分区>
-.venv-linux/bin/python models/gimbals/aisheng-D75/tests/capture.py \
+.venv-linux/bin/python models/gimbals/aisheng-d75/tests/capture.py \
   --topic /aisheng_d75/overview --output /tmp/aisheng_overview.png
 ```
 

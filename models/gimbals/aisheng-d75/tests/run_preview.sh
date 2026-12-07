@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aisheng-D75 外观与两轴转动预览入口。
+# aisheng-d75 外观与两轴转动预览入口。
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODEL_DIR="$(cd "$HERE/.." && pwd)"

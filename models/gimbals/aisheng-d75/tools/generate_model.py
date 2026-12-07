@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 two_axis_pod 的已导入 CAD 网格生成 aisheng-D75 外观/转动预览。
+"""从 two_axis_pod 的已导入 CAD 网格生成 aisheng-d75 外观/转动预览。
 
 预览沿用 two_axis_pod 的内部机械链：机械零位 +Z（pod 内部朝上），
 pitch 负值转向 +X；整机安装绕 Y 轴 +90°，使 pod 内部 +Z 对载机 +X。
@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_NAME = 'aisheng_d75'
-MODEL_URI = 'model://aisheng-D75'
+MODEL_URI = 'model://aisheng-d75'
 
 
 def elem(parent, tag, text=None, **attrs):

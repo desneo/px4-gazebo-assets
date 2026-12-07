@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aisheng-D75 标准二进制 TCP 网关。
+"""aisheng-d75 标准二进制 TCP 网关。
 
 控制帧 45 字节、遥测帧 104 字节；Gazebo 插件仍使用内部 JSON 话题。
 网关作为 TCP 服务端监听控制端口（默认 8001），客户端主动建连后立即流式推送
@@ -908,7 +908,7 @@ class Gateway:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="aisheng-D75 二进制 TCP 网关")
+    parser = argparse.ArgumentParser(description="aisheng-d75 二进制 TCP 网关")
     parser.add_argument("--control-host", default="0.0.0.0")
     parser.add_argument("--control-port", type=int, default=8001)
     parser.add_argument("--topic-prefix", default="/aisheng_d75")

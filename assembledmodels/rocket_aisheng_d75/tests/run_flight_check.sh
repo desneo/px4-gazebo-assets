@@ -13,7 +13,7 @@ PX4_ROOT="${PX4_ROOT:-$(cd "$PROJ/../PX4-Autopilot" 2>/dev/null && pwd || true)}
 [[ -n "$PX4_ROOT" ]] || { echo '找不到 PX4-Autopilot；请设置 PX4_ROOT' >&2; exit 1; }
 PX4_BIN="$PX4_ROOT/build/px4_sitl_default/bin/px4"
 PX4_ETC="$PX4_ROOT/build/px4_sitl_default/etc"
-POD_PLUGIN_DIR="$PROJ/models/gimbals/aisheng-D75/controller/build/lib"
+POD_PLUGIN_DIR="$PROJ/models/gimbals/aisheng-d75/controller/build/lib"
 FLIGHT_PYTHON="${FLIGHT_PYTHON:-python3}"
 FLIGHT_CHECK="$PROJ/models/vehicles/rocket_racing_quad/tests/flight_check.py"
 STABILITY_CHECK="$MODEL_DIR/tools/analyze_flight_stability.py"

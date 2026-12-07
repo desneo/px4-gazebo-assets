@@ -640,7 +640,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/mount_ring_6xM3.dae</uri>
+              <uri>model://aisheng-d75/meshes/mount_ring_6xM3.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -652,7 +652,7 @@
         <collision name="mount_ring_6xM3_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/mount_ring_6xM3.dae</uri>
+              <uri>model://aisheng-d75/meshes/mount_ring_6xM3.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -660,7 +660,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/fixed_cowling.dae</uri>
+              <uri>model://aisheng-d75/meshes/fixed_cowling.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -672,7 +672,7 @@
         <collision name="fixed_cowling_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/fixed_cowling.dae</uri>
+              <uri>model://aisheng-d75/meshes/fixed_cowling.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -680,7 +680,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/azimuth_bearing_housing.dae</uri>
+              <uri>model://aisheng-d75/meshes/azimuth_bearing_housing.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -692,7 +692,7 @@
         <collision name="azimuth_bearing_housing_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/azimuth_bearing_housing.dae</uri>
+              <uri>model://aisheng-d75/meshes/azimuth_bearing_housing.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -715,7 +715,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/azimuth_yoke.dae</uri>
+              <uri>model://aisheng-d75/meshes/azimuth_yoke.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -727,7 +727,7 @@
         <collision name="azimuth_yoke_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/azimuth_yoke.dae</uri>
+              <uri>model://aisheng-d75/meshes/azimuth_yoke.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -735,7 +735,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/pitch_pivot_cap_left.dae</uri>
+              <uri>model://aisheng-d75/meshes/pitch_pivot_cap_left.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -747,7 +747,7 @@
         <collision name="pitch_pivot_cap_left_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/pitch_pivot_cap_left.dae</uri>
+              <uri>model://aisheng-d75/meshes/pitch_pivot_cap_left.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -755,7 +755,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/pitch_pivot_cap_right.dae</uri>
+              <uri>model://aisheng-d75/meshes/pitch_pivot_cap_right.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -767,7 +767,7 @@
         <collision name="pitch_pivot_cap_right_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/pitch_pivot_cap_right.dae</uri>
+              <uri>model://aisheng-d75/meshes/pitch_pivot_cap_right.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -790,7 +790,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/pitch_ball_shell.dae</uri>
+              <uri>model://aisheng-d75/meshes/pitch_ball_shell.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -802,7 +802,7 @@
         <collision name="pitch_ball_shell_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/pitch_ball_shell.dae</uri>
+              <uri>model://aisheng-d75/meshes/pitch_ball_shell.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -810,7 +810,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/lens_bezel.dae</uri>
+              <uri>model://aisheng-d75/meshes/lens_bezel.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -822,7 +822,7 @@
         <collision name="lens_bezel_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/lens_bezel.dae</uri>
+              <uri>model://aisheng-d75/meshes/lens_bezel.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -830,7 +830,7 @@
           <pose>0 0 0 0 0 0</pose>
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/optical_window.dae</uri>
+              <uri>model://aisheng-d75/meshes/optical_window.dae</uri>
             </mesh>
           </geometry>
           <material>
@@ -842,7 +842,7 @@
         <collision name="optical_window_collision">
           <geometry>
             <mesh>
-              <uri>model://aisheng-D75/meshes/optical_window.dae</uri>
+              <uri>model://aisheng-d75/meshes/optical_window.dae</uri>
             </mesh>
           </geometry>
         </collision>
@@ -960,7 +960,7 @@
         <image_topic_tele>/aisheng_d75/camera_tele</image_topic_tele>
         <control_rate>100</control_rate>
         <tracking_backend>sim_truth</tracking_backend>
-        <telemetry_config>model://aisheng-D75/controller/service/telemetry.json</telemetry_config>
+        <telemetry_config>model://aisheng-d75/controller/service/telemetry.json</telemetry_config>
         <max_rate_dps>60</max_rate_dps>
         <max_acc_dps2>160</max_acc_dps2>
         <servo_kp>4</servo_kp>

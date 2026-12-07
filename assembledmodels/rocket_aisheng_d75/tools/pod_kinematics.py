@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-POD = Path(__file__).resolve().parents[3] / 'models/gimbals/aisheng-D75'
+POD = Path(__file__).resolve().parents[3] / 'models/gimbals/aisheng-d75'
 
 
 def rotation(rpy):

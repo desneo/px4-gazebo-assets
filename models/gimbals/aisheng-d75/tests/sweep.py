@@ -11,7 +11,7 @@ from gz.transport13 import Node
 
 
 def main():
-    parser = argparse.ArgumentParser(description='aisheng-D75 两轴扫掠预览')
+    parser = argparse.ArgumentParser(description='aisheng-d75 两轴扫掠预览')
     parser.add_argument('--duration', type=float, default=30.0)
     parser.add_argument('--yaw-amp', type=float, default=40.0, help='yaw 速度幅值 °/s')
     parser.add_argument('--pitch-amp', type=float, default=15.0, help='pitch 速度幅值 °/s')

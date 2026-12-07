@@ -9,7 +9,7 @@ from gz.transport13 import Node
 
 
 def main():
-    parser = argparse.ArgumentParser(description='aisheng-D75 预览指令')
+    parser = argparse.ArgumentParser(description='aisheng-d75 预览指令')
     sub = parser.add_subparsers(dest='cmd', required=True)
     sub.add_parser('home', help='两轴回机械零位')
     sub.add_parser('stop', help='立即停止')

@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 ROCKET = REPO / 'models/vehicles/rocket_racing_quad'
-POD = REPO / 'models/gimbals/aisheng-D75'
+POD = REPO / 'models/gimbals/aisheng-d75'
 NAME = 'rocket_aisheng_d75'
 MOTOR = 'gz::sim::systems::MulticopterMotorModel'
 AERO = 'gz::sim::systems::AdvancedLiftDrag'
@@ -139,7 +139,7 @@ def build_model(config):
     camera_tele = model.find("link[@name='camera_link']/sensor[@name='camera_tele']")
     set_text(camera_tele, 'topic', config['topic_prefix'] + '/image_tele')
     for uri in model.findall('.//mesh/uri'):
-        for name, prefix in (('rocket_racing_quad', 'rocket'), ('aisheng-D75', 'pod')):
+        for name, prefix in (('rocket_racing_quad', 'rocket'), ('aisheng-d75', 'pod')):
             source_prefix = f'model://{name}/meshes/'
             if uri.text.startswith(source_prefix):
                 uri.text = f'model://{NAME}/meshes/{prefix}_{uri.text[len(source_prefix):]}'

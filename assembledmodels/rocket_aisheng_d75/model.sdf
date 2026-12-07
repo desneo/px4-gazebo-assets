@@ -175,7 +175,7 @@
         <pose>0 0 0.289 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/mount_ring_6xM3.dae</uri>
+            <uri>model://aisheng-d75/meshes/mount_ring_6xM3.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -188,7 +188,7 @@
         <pose>0 0 0.289 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/fixed_cowling.dae</uri>
+            <uri>model://aisheng-d75/meshes/fixed_cowling.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -201,7 +201,7 @@
         <pose>0 0 0.289 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/azimuth_bearing_housing.dae</uri>
+            <uri>model://aisheng-d75/meshes/azimuth_bearing_housing.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -214,7 +214,7 @@
         <pose>0 0 0.345 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/azimuth_yoke.dae</uri>
+            <uri>model://aisheng-d75/meshes/azimuth_yoke.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -227,7 +227,7 @@
         <pose>0 0 0.345 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/pitch_pivot_cap_left.dae</uri>
+            <uri>model://aisheng-d75/meshes/pitch_pivot_cap_left.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -240,7 +240,7 @@
         <pose>0 0 0.345 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/pitch_pivot_cap_right.dae</uri>
+            <uri>model://aisheng-d75/meshes/pitch_pivot_cap_right.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -253,7 +253,7 @@
         <pose>0.015 0 0.345 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/pitch_ball_shell.dae</uri>
+            <uri>model://aisheng-d75/meshes/pitch_ball_shell.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -266,7 +266,7 @@
         <pose>0.015 0 0.345 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/lens_bezel.dae</uri>
+            <uri>model://aisheng-d75/meshes/lens_bezel.dae</uri>
           </mesh>
         </geometry>
         <material>
@@ -279,7 +279,7 @@
         <pose>0.015 0 0.345 0 -0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://aisheng-D75/meshes/optical_window.dae</uri>
+            <uri>model://aisheng-d75/meshes/optical_window.dae</uri>
           </mesh>
         </geometry>
         <material>

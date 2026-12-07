@@ -1,10 +1,10 @@
 # 火箭穿越机与顶部艾晟导引头
 
-`rocket_aisheng_d75` 是独立装配模型：590 mm 火箭穿越机顶部安装 aisheng-D75 两轴导引头。导引头以**底座平面朝下**坐在机头顶部替换切口，底环水平，零位光轴朝上；前视靠 `pitch=-80°`，约高于水平面 10°。静态装配已确认，当前同时提供静态造型模型和带 PX4 动力接口、真实两轴关节、双相机的动态装配。
+`rocket_aisheng_d75` 是独立装配模型：590 mm 火箭穿越机顶部安装 aisheng-d75 两轴导引头。导引头以**底座平面朝下**坐在机头顶部替换切口，底环水平，零位光轴朝上；前视靠 `pitch=-80°`，约高于水平面 10°。静态装配已确认，当前同时提供静态造型模型和带 PX4 动力接口、真实两轴关节、双相机的动态装配。
 
 ## 当前状态
 
-- 由 `models/vehicles/rocket_racing_quad` 与 `models/gimbals/aisheng-D75` 的当前原生资产组合。
+- 由 `models/vehicles/rocket_racing_quad` 与 `models/gimbals/aisheng-d75` 的当前原生资产组合。
 - 原 `rocket_racing_quad`、`rocket_two_axis_pod` 和导引头基础模型均未修改；本装配独立生成。
 - 火箭总长保持 590 mm；导引头底环安装面 `z=289 mm`，导引头高 91 mm，组合最高点 `z=380 mm`。
 - 导引头保留原镜头和下方第二镜圈；底环 Ø84 mm、球头 Ø48 mm、机身最大 Ø90 mm。

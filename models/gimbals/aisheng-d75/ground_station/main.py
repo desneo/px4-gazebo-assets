@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aisheng-D75 上位机：单路 RTSP 视频、二进制遥测/控制、按钮与虚拟摇杆。"""
+"""aisheng-d75 上位机：单路 RTSP 视频、二进制遥测/控制、按钮与虚拟摇杆。"""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +33,7 @@ from gi.repository import Gst  # noqa: E402
 
 Gst.init(None)
 
-WINDOW = "aisheng-D75 GCS"
+WINDOW = "aisheng-d75 GCS"
 WIDTH = 1920
 HEIGHT = 1080
 DISPLAY_W = 960
@@ -1361,7 +1361,7 @@ def parse_args() -> argparse.Namespace:
         except ValueError:
             return default
 
-    parser = argparse.ArgumentParser(description="aisheng-D75 上位机")
+    parser = argparse.ArgumentParser(description="aisheng-d75 上位机")
     parser.add_argument("--config", default=pre_args.config)
     parser.add_argument("--host", default=get("network", "host",
                                               get("network", "ip", "127.0.0.1")))

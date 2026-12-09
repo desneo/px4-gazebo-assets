@@ -8,6 +8,7 @@
 px4-gazebo-assets/
 ├── README.md                  # 仓库用途、目录归属规则和使用方法
 ├── AGENTS.md                  # AI 工作规则与硬规则
+├── .agents/skills/            # 仓库级 AI Skill（含 create-seeker 导引头创建工作流）
 ├── models/                    # 可复用的基础模型
 │   ├── vehicles/              # 无人机本体，包含机载传感器参数
 │   │   ├── rocket_racing_quad/ # 流线型火箭机身高速穿越机，含网格、生成脚本与自验证
@@ -51,6 +52,7 @@ px4-gazebo-assets/
 - 三轴吊舱归入 `models/gimbals/three_axis_pod/`，吊舱与其内置云台一一对应，地面站是该组件的一部分。固定支架与吊舱的组合模型归入 `assemblies/three_axis_pod_stand/`。
 - 两轴立装吊舱归入 `models/gimbals/two_axis_pod/`，模型、专用控制器、网关、地面站、生成工具与立装演示均随组件保存。该组件的机械角定义与三轴公共姿态协议不同。
 - 多个场景共用的辅助脚本放入 `scenarios/common/`。
+- 仓库级 AI Skill 放入 `.agents/skills/<skill-name>/`；其中 `create-seeker` 以经过实际开发验证的 `aisheng-d75`（两轴基准，单光型号基于 `aisheng-d75` 裁剪长焦镜头）和 `jielian-A2416A`（捷联基准）为模板，辅助基于外部协议与规格参数新建导引头组件。
 - 目录与文件使用有意义的英文名称。目录结构和归属规则统一维护在本文件中，模型或场景的专用说明维护在各自目录中。
 
 ## 使用状态

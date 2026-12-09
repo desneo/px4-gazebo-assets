@@ -548,6 +548,7 @@ void GimbalController::Configure(
     gzwarn << "[two_axis] max_rate_dps=" << cfg_.max_rate_dps
            << " 超过机械轴上限，按 " << kMaxJointRateDps << " deg/s 限制\n";
   cfg_.max_rate_dps = JointRateLimit(cfg_.max_rate_dps);
+  cfg_.camera_hfov_rad = cameraHfov_;
   control_.Configure(cfg_);
 
   // ---------------- 实体与关节 ----------------
@@ -750,6 +751,8 @@ bool GimbalController::SwitchCamera(bool _tele, bool _preserveTrack)
     cameraFar_ = cameraFarWide_;
     cfg_.sensor_rotation = sensorRotationWide_;
   }
+  cfg_.camera_hfov_rad = cameraHfov_;
+  control_.Configure(cfg_);
   SubscribeCamera(_tele);
   return true;
 }
@@ -1257,6 +1260,7 @@ void GimbalController::PreUpdate(const gz::sim::UpdateInfo &_info,
       }
       this->mountWorldRotation_ = current;
       this->cfg_.mount_world_rotation = this->mountWorldRotation_;
+      this->cfg_.camera_hfov_rad = this->cameraHfov_;
       this->control_.Configure(this->cfg_);
     }
     this->latestJointSample_ = js;

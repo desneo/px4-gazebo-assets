@@ -27,12 +27,14 @@ struct TargetMiss
   std::int64_t frame_seq{-1};
 };
 // 画面左上角为原点，右/下为正；脱靶量相对画面中心。
-TargetMiss MeasureTargetMiss(double cx, double cy, int width, int height);
+TargetMiss MeasureTargetMiss(double cx, double cy, int width, int height,
+                             double hfov_rad = kHFOV);
 struct ControlConfig
 {
   double max_rate_dps{kMaxJointRateDps}, max_acc_dps2{160}, kp{4};
   double yaw_min_deg{-60}, yaw_max_deg{60}, pitch_min_deg{-80}, pitch_max_deg{30};
   double manual_timeout_s{.5}, frame_stop_timeout_s{.5}, occlusion_timeout_s{2.5};
+  double camera_hfov_rad{kHFOV};
   Mat3 mount_world_rotation, sensor_rotation{SensorRotation()};
   Vec3 mount_angular_velocity;
 };

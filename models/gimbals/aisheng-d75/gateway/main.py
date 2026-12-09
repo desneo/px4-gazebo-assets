@@ -665,14 +665,21 @@ class Gateway:
             self._log(f"未实现命令 0x{cmd:02X}")
 
     def _goto(self, yaw: float, pitch: float, lock_after: bool) -> None:
-        self._publish({"cmd": "stop"})
         with self.lock:
+            need_stop = (
+                self.goto_target is None
+                or self.tracking_command
+                or self.manual_active
+                or self.locked
+            )
             self.locked = False
             self.goto_target = (clamp(yaw, -60.0, 60.0), clamp(pitch, -80.0, 30.0))
             self.lock_after_goto = lock_after
             self.tracking_command = False
             self.manual_until = 0.0
             self.manual_active = False
+        if need_stop:
+            self._publish({"cmd": "stop"})
         self._log(f"指定角度 yaw={yaw:.2f} pitch={pitch:.2f}")
 
     def _image_size(self) -> tuple[int, int]:

@@ -13,6 +13,9 @@ void GimbalControl::Configure(const ControlConfig &c)
 {
   cfg_ = c;
   cfg_.max_rate_dps = JointRateLimit(c.max_rate_dps);
+  if (!std::isfinite(cfg_.camera_hfov_rad) || cfg_.camera_hfov_rad <= 0.0 ||
+      cfg_.camera_hfov_rad >= M_PI)
+    cfg_.camera_hfov_rad = kHFOV;
   // 降低上限立即约束旧指令，不能等待加速度斜坡才满足新上限。
   for (double &v : cmd_)
   {
@@ -22,12 +25,15 @@ void GimbalControl::Configure(const ControlConfig &c)
     v = bounded;
   }
 }
-TargetMiss MeasureTargetMiss(double cx, double cy, int width, int height)
+TargetMiss MeasureTargetMiss(double cx, double cy, int width, int height,
+                             double hfov_rad)
 {
   TargetMiss miss;
   if (width <= 0 || height <= 0 || !std::isfinite(cx) || !std::isfinite(cy))
     return miss;
-  const auto ray = PixelToSensorRay(cx, cy, width, height);
+  const double hfov = (std::isfinite(hfov_rad) && hfov_rad > 0.0 && hfov_rad < M_PI)
+    ? hfov_rad : kHFOV;
+  const auto ray = PixelToSensorRay(cx, cy, width, height, hfov);
   miss.valid = true;
   miss.center_px = {cx, cy};
   miss.offset_px = {cx - width / 2., cy - height / 2.};
@@ -259,12 +265,14 @@ std::array<double, 2> GimbalControl::Step(
         box_ = truth->box;
         valid_ = true;
         has_box_ = true;
-        miss_ = MeasureTargetMiss(truth->center_x, truth->center_y, w, h);
+        miss_ = MeasureTargetMiss(truth->center_x, truth->center_y, w, h,
+                                  cfg_.camera_hfov_rad);
         miss_.frame_seq = truth->frame_seq;
         ++valid_frames_;
         state_ = TrackState::TRACK;
         lost_time_ = -1;
-        const auto ray = PixelToSensorRay(truth->center_x, truth->center_y, w, h);
+        const auto ray = PixelToSensorRay(truth->center_x, truth->center_y,
+                                          w, h, cfg_.camera_hfov_rad);
         image_error_ = {std::atan2(-ray.y, ray.x) * D,
                         std::atan2(-ray.z, ray.x) * D};
         error_ = std::hypot(image_error_[0], image_error_[1]);
@@ -293,12 +301,14 @@ std::array<double, 2> GimbalControl::Step(
         box_ = r.second;
         valid_ = true;
         has_box_ = true;
-        miss_ = MeasureTargetMiss(box_.Cx(), box_.Cy(), w, h);
+        miss_ = MeasureTargetMiss(box_.Cx(), box_.Cy(), w, h,
+                                  cfg_.camera_hfov_rad);
         miss_.frame_seq = frame_seq;
         ++valid_frames_;
         state_ = TrackState::TRACK;
         lost_time_ = -1;
-        const auto ray = PixelToSensorRay(box_.Cx(), box_.Cy(), w, h);
+        const auto ray = PixelToSensorRay(box_.Cx(), box_.Cy(), w, h,
+                                          cfg_.camera_hfov_rad);
         image_error_ = {std::atan2(-ray.y, ray.x)*D, std::atan2(-ray.z, ray.x)*D};
         error_ = std::hypot(image_error_[0], image_error_[1]);
       }

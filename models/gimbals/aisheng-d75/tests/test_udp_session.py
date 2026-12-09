@@ -168,6 +168,18 @@ class TcpSessionTest(unittest.TestCase):
         self.assertFalse(self.gateway.tracking_command)
         self.assertEqual(self.gateway.tx_telemetry, 0)
 
+    def test_consecutive_specified_angle_updates_without_repeated_stop(self):
+        self.gateway._handle(proto.ControlFrame(
+            command=proto.CMD_SPECIFIED_ANGLE, p1=1000, p2=-5200))
+        self.assertEqual(self.gateway.goto_target, (10.0, -52.0))
+        self.assertEqual(self.published, [{"cmd": "stop"}])
+
+        # 连续 20 Hz 预锁凝视更新目标角时不得重复发送 stop，避免云台被频繁刹停。
+        self.gateway._handle(proto.ControlFrame(
+            command=proto.CMD_SPECIFIED_ANGLE, p1=1500, p2=-6000))
+        self.assertEqual(self.gateway.goto_target, (15.0, -60.0))
+        self.assertEqual(self.published, [{"cmd": "stop"}])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 启动固定RTSP发布服务和二进制UDP网关；只清理本入口创建的RTSP进程。
+# 启动固定RTSP发布服务和二进制TCP网关；只清理本入口创建的RTSP进程。
 set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 model_dir="$(cd "$script_dir/.." && pwd)"

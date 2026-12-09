@@ -11,6 +11,9 @@ COMMANDS = {
     "recognition_off": 0xF3,
     "auto_lock_on": 0x5F,
     "auto_lock_off": 0xF5,
+    "target_cross": 0x62,
+    "target_fixed": 0x63,
+    "target_aircraft": 0x64,
     "cancel": 0x8E,
     "zoom_in": 0xB9,
     "zoom_out": 0x9B,
@@ -59,4 +62,8 @@ def box_to_source(start: tuple[float, float], end: tuple[float, float],
     b = view_to_source(*end, view_width, view_height, zoom)
     left, right = sorted((a[0], b[0]))
     top, bottom = sorted((a[1], b[1]))
-    return BoxSelection(left, top, max(1, right - left + 1), max(1, bottom - top + 1))
+    width = max(1, right - left + 1)
+    height = max(1, bottom - top + 1)
+    center_x = min(WIDTH - 1, max(0, (left + right) // 2))
+    center_y = min(HEIGHT - 1, max(0, (top + bottom) // 2))
+    return BoxSelection(center_x, center_y, width, height)

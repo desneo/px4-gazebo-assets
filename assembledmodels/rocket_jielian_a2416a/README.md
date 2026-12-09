@@ -87,4 +87,4 @@ bash scenarios/02_rocket_two_axis_pod/start.sh \
   --aircraft-model rocket_jielian_a2416a --gui
 ```
 
-场景仅使用 `sim_truth`，真实目标包含 `xiaomotuo`、`xiaobianfu` 和场景内的其他 A2416A 组合飞机。控制/二进制遥测从 UDP 8001 递增，艾晟兼容 JSON 从 UDP 9000 递增并由现有 `aisheng_udp_bridge` 发布到飞控，H.264 RTSP 从端口 8554 递增。启动器生成逐机地面站 INI，但必须由操作者点击“发送艾晟报文”后才开始向飞控转发。
+场景仅使用 `sim_truth`，真实目标包含 `xiaomotuo`、`xiaobianfu` 和场景内的其他 A2416A 组合飞机。控制/二进制遥测从 TCP 8001 递增（导引头网关监听，客户端主动连接），艾晟兼容 JSON 从 UDP 9000 递增并由现有 `aisheng_udp_bridge` 发布到飞控，H.264 RTSP 从端口 8554 递增。启动器生成逐机地面站 INI，但必须由操作者点击“发送艾晟报文”后才开始向飞控转发。

@@ -51,6 +51,25 @@ class ControlCodecTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "p3"):
             proto.make_control(proto.CMD_BOX_LOCK, p3=-1)
 
+    def test_stream_parser_handles_fragmentation_coalescing_and_noise(self):
+        parser = proto.control_stream_parser()
+        f1 = proto.make_control(proto.CMD_RECOGNITION_ON)
+        f2 = proto.make_control(proto.CMD_TARGET_CROSS)
+        # 注入噪点 + 拆包 + 粘包
+        out = []
+        out.extend(parser.feed(b"\x00\xAA\x55\xFF" + f1[:17]))
+        self.assertEqual(out, [])
+        out.extend(parser.feed(f1[17:] + f2))
+        self.assertEqual(out, [f1, f2])
+        self.assertGreaterEqual(parser.rejected, 4)
+
+        t_parser = proto.telemetry_stream_parser()
+        t1 = proto.encode_telemetry(proto.TelemetryFrame(work_state=0x48, autonomous=1))
+        t2 = proto.encode_telemetry(proto.TelemetryFrame(work_state=0x09, gate_x=1060, gate_y=440))
+        self.assertEqual(t_parser.feed(t1[:40]), [])
+        self.assertEqual(t_parser.feed(t1[40:] + b"\xFF\x00" + t2), [t1, t2])
+        self.assertEqual(t_parser.rejected, 2)
+
 
 class TelemetryCodecTest(unittest.TestCase):
     def sample(self):

@@ -44,11 +44,9 @@ def _validate_parameters(frame: proto.ControlFrame) -> None:
             raise ValueError("point_lock 的 p3/p4 必须为零")
     elif cmd == proto.CMD_BOX_LOCK:
         if not (0 <= frame.p1 <= 1919 and 0 <= frame.p2 <= 1079):
-            raise ValueError("box_lock 左上角超出 1920×1080 像素范围")
+            raise ValueError("box_lock 中心坐标超出 1920×1080 像素范围")
         if not (1 <= frame.p3 <= 1920 and 1 <= frame.p4 <= 1080):
             raise ValueError("box_lock 宽高必须为 1～1920 / 1～1080")
-        if frame.p1 + frame.p3 > 1920 or frame.p2 + frame.p4 > 1080:
-            raise ValueError("box_lock 区域必须完全位于 1920×1080 图像内")
     elif cmd == proto.CMD_STREAM_SET:
         if not 0 <= frame.p1 <= 800 or any((frame.p2, frame.p3, frame.p4)):
             raise ValueError("stream_set 仅允许 p1=0～800（单位0.01 Mbps）")

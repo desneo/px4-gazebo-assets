@@ -191,10 +191,13 @@ bool TruthTracker::SetRecognition(bool enabled)
 bool TruthTracker::SetAutoLock(bool enabled, double now)
 {
   autoLockEnabled_ = enabled;
-  if (!enabled && lockMode_ == LockMode::AUTO)
+  if (!enabled && locked_)
   {
     locked_.reset();
     lockMode_ = LockMode::NONE;
+    lostSince_ = -1;
+    aimOffset_ = {0, 0};
+    gateScale_ = 1.0;
     state_ = recognitionEnabled_ ? TrackState::DETECTING : TrackState::IDLE;
   }
   if (enabled && recognitionEnabled_)
@@ -283,6 +286,8 @@ void TruthTracker::Cancel()
   lostSince_ = -1;
   aimOffset_ = {0, 0};
   gateScale_ = 1.0;
+  crosshair_ = {config_.optics.cx, config_.optics.cy};
+  crosshairVelocity_ = {0, 0};
   state_ = recognitionEnabled_ ? TrackState::DETECTING : TrackState::IDLE;
 }
 
@@ -291,7 +296,8 @@ void TruthTracker::MoveCrosshair(double xPercent, double yPercent, double now)
   xPercent = std::clamp(xPercent, -100.0, 100.0);
   yPercent = std::clamp(yPercent, -100.0, 100.0);
   crosshairVelocity_[0] = config_.crosshairMaxSpeedPxS * xPercent / 100.0;
-  crosshairVelocity_[1] = config_.crosshairMaxSpeedPxS * yPercent / 100.0;
+  // 图像 Y 轴向下增大，而协议与实机中 p2 > 0 表示光标上移。
+  crosshairVelocity_[1] = -config_.crosshairMaxSpeedPxS * yPercent / 100.0;
   crosshairCommandTime_ = now;
 }
 

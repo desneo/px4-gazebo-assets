@@ -57,6 +57,9 @@ class FakeSocket:
         self.sent.append(bytes(raw))
         return len(raw)
 
+    def sendall(self, raw):
+        self.sent.append(bytes(raw))
+
     def sendto(self, raw, target):
         self.sent.append((bytes(raw), target))
         return len(raw)
@@ -118,7 +121,8 @@ class GroundStationTest(unittest.TestCase):
 
         station = object.__new__(GroundStation)
         station.client = TelemetryClient(
-            "127.0.0.1", 8001, socket_factory=factory, start=False)
+            "127.0.0.1", 8001, socket_factory=factory, start=False,
+            discrete_interval=0.0)
         station.zoom = 1
         station.recognition_enabled = False
         station.auto_lock_enabled = False
@@ -128,12 +132,12 @@ class GroundStationTest(unittest.TestCase):
         finally:
             station.client.close()
         commands = [raw[3] for raw in made[0].sent]
-        self.assertEqual(commands, [0x3F] * 3 + [0x5F] * 3)
+        self.assertEqual(commands, [0x3F, 0x5F])
         self.assertTrue(station.recognition_enabled)
         self.assertTrue(station.auto_lock_enabled)
         self.assertEqual(station.last_action, "已发送：自动锁定")
 
-    def test_discrete_commands_repeat_three_times_but_heartbeat_and_move_do_not(self):
+    def test_discrete_commands_send_once_with_pacing_for_real_hardware(self):
         made = []
 
         def factory(*args):
@@ -141,11 +145,17 @@ class GroundStationTest(unittest.TestCase):
             made.append(sock)
             return sock
 
-        client = TelemetryClient("127.0.0.1", 8001, socket_factory=factory, start=False)
-        self.assertEqual(client.send(0xB7, p1=100, p2=200), 3)
+        client = TelemetryClient(
+            "127.0.0.1", 8001, socket_factory=factory, start=False,
+            discrete_interval=0.05)
+        t0 = time.monotonic()
+        self.assertEqual(client.send(0xB7, p1=100, p2=200), 1)
+        self.assertEqual(client.send(0x8E), 1)
+        elapsed = time.monotonic() - t0
+        self.assertGreaterEqual(elapsed, 0.045)
         self.assertEqual(client.send(0x00), 1)
         self.assertEqual(client.send(0xB1, p1=100, p2=0), 1)
-        self.assertEqual(len(made[0].sent), 5)
+        self.assertEqual(len(made[0].sent), 4)
         for raw in made[0].sent:
             self.assertEqual(len(raw), 45)
         client.close()
@@ -169,9 +179,9 @@ class GroundStationTest(unittest.TestCase):
         self.assertEqual(view_to_source(0, 0, 960, 540, 1), (0, 0))
         self.assertEqual(view_to_source(480, 270, 960, 540, 4), (960, 540))
         box = box_to_source((0, 0), (959, 539), 960, 540, 2)
-        self.assertEqual((box.x, box.y), (480, 270))
-        self.assertLessEqual(box.x + box.width, 1440)
-        self.assertLessEqual(box.y + box.height, 810)
+        # 实机 0xB8 p1/p2 为框中心坐标（[480..1439] x [270..809] -> 中心 (959, 539)）
+        self.assertEqual((box.x, box.y), (959, 539))
+        self.assertEqual((box.width, box.height), (960, 540))
 
     def test_crosshair_key_sends_nonzero_lease_without_immediate_zero(self):
         self.assertEqual(key_movement(ord("a")), (-100, 0))

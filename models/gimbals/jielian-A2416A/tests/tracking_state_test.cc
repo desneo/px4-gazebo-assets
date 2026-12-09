@@ -125,6 +125,25 @@ int main()
     assert(tracker.TrimAim(1000, -1000));
     const auto trimmed = tracker.Gate();
     assert(trimmed && trimmed->x >= 0 && trimmed->y >= 0);
+
+    // 实机 0xF5 取消自动锁定同时会解除当前人工跟踪并保留识别状态。
+    tracker.SetRecognition(true);
+    tracker.SetAutoLock(false, .02);
+    assert(!tracker.Locked());
+    assert(tracker.RecognitionEnabled());
+    assert(tracker.State() == TrackState::DETECTING);
+
+    // 实机 0xB1 p1>0 向右、p2>0 向上（图像 y 减小）；0x8E 取消并复位光标到中心。
+    tracker.Update(1.0, {});
+    const auto start = tracker.Crosshair();
+    tracker.MoveCrosshair(50, 50, 1.0);
+    tracker.Update(1.2, {});
+    const auto moved = tracker.Crosshair();
+    assert(moved[0] > start[0]);
+    assert(moved[1] < start[1]);
+    tracker.Cancel();
+    const auto reset = tracker.Crosshair();
+    assert(std::abs(reset[0] - 960.0) < 1e-6 && std::abs(reset[1] - 540.0) < 1e-6);
   }
 
   std::cout << "PASS: A2416A truth projection and tracking state machine\n";

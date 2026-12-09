@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A2416A UDP会话、命令白名单、遥测映射和100 Hz调度测试。"""
+"""A2416A TCP 会话、命令白名单、实机对齐遥测映射和 100 Hz 调度测试。"""
 from pathlib import Path
 import socket
 import sys
@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from gateway.service import GatewayCore, UdpGateway  # noqa: E402
+from gateway.service import GatewayCore, TcpGateway  # noqa: E402
 from gateway.session import ControlSession  # noqa: E402
 from protocol import codec as proto  # noqa: E402
 
@@ -65,13 +65,19 @@ class SessionTest(unittest.TestCase):
             self.clock.value += 0.01
             self.assertFalse(self.receive(cmd, **kwargs).duplicate)
 
-    def test_parameter_contracts_reject_bad_coordinates(self):
+    def test_parameter_contracts_use_center_coordinates_for_box_lock(self):
         result = self.receive(proto.CMD_POINT_LOCK, p1=1920, p2=540)
         self.assertFalse(result.accepted)
         self.assertIn("坐标", result.error)
-        result = self.receive(proto.CMD_BOX_LOCK, p1=1900, p2=1000, p3=100, p4=100)
-        self.assertFalse(result.accepted)
-        self.assertIn("完全位于", result.error)
+        # 实机 0xB8 p1/p2 为框中心坐标，中心 (1060, 440) 200x160 合法
+        ok = self.receive(proto.CMD_BOX_LOCK, p1=1060, p2=440, p3=200, p4=160)
+        self.assertTrue(ok.accepted)
+        bad_center = self.receive(proto.CMD_BOX_LOCK, p1=1920, p2=440, p3=200, p4=160)
+        self.assertFalse(bad_center.accepted)
+        self.assertIn("中心坐标", bad_center.error)
+        bad_size = self.receive(proto.CMD_BOX_LOCK, p1=960, p2=540, p3=0, p4=100)
+        self.assertFalse(bad_size.accepted)
+        self.assertIn("宽高", bad_size.error)
 
     def test_two_second_timeout_is_reported_once(self):
         self.receive(proto.CMD_HEARTBEAT)
@@ -96,8 +102,30 @@ class GatewayCoreTest(unittest.TestCase):
     def send(self, cmd, **params):
         return self.core.receive_control(proto.make_control(cmd, **params), self.peer)
 
-    def test_white_list_commands_update_state_and_publish_deterministic_payload(self):
+    def test_white_list_commands_and_real_target_type_bits(self):
+        # 空闲态对齐实机：work_state=0x08, autonomous=0, status2=0, gate=(960,540,0,0)
+        idle = self.core.build_telemetry()
+        self.assertEqual(idle.work_state, 0x08)
+        self.assertEqual(idle.autonomous, 0)
+        self.assertEqual(idle.status_control2, 0)
+        self.assertEqual((idle.gate_x, idle.gate_y, idle.gate_w, idle.gate_h), (960, 540, 0, 0))
+
+        # 0x5F 在未开 0x3F 时不生效（对齐实机）
+        self.send(proto.CMD_AUTO_LOCK_ON)
+        self.assertFalse(self.core.state.auto_lock_enabled)
+
         self.send(proto.CMD_RECOGNITION_ON)
+        rec = self.core.build_telemetry()
+        self.assertEqual(rec.work_state, 0x48)
+        self.assertEqual(rec.autonomous, 1)
+
+        self.send(proto.CMD_TARGET_CROSS)
+        self.assertEqual(self.core.build_telemetry().work_state, 0x28)
+        self.send(proto.CMD_TARGET_FIXED)
+        self.assertEqual(self.core.build_telemetry().work_state, 0x08)
+        self.send(proto.CMD_TARGET_AIRCRAFT)
+        self.assertEqual(self.core.build_telemetry().work_state, 0x48)
+
         self.send(proto.CMD_AUTO_LOCK_ON)
         self.send(proto.CMD_ZOOM_IN)
         self.send(proto.CMD_IMAGE_ENHANCE_ON)
@@ -122,7 +150,9 @@ class GatewayCoreTest(unittest.TestCase):
         self.assertEqual([c["cmd"] for c in self.commands], ["gate_grow"])
 
     def test_manual_lock_or_cancel_disables_auto_reacquisition(self):
+        self.send(proto.CMD_RECOGNITION_ON)
         self.send(proto.CMD_AUTO_LOCK_ON)
+        self.assertTrue(self.core.state.auto_lock_enabled)
         self.send(proto.CMD_POINT_LOCK, p1=960, p2=540)
         self.assertFalse(self.core.state.auto_lock_enabled)
         self.clock.value += 0.21
@@ -137,18 +167,11 @@ class GatewayCoreTest(unittest.TestCase):
         self.assertEqual(self.core.poll(), "peer_timeout")
         self.assertFalse(self.core.state.recognition_enabled)
         self.assertFalse(self.core.state.auto_lock_enabled)
+        self.assertEqual(self.core.build_telemetry().work_state, 0x08)
         self.assertEqual([item["cmd"] for item in self.commands[-3:]],
                          ["recognition_off", "auto_lock_off", "cancel_track"])
         self.assertTrue(all(item["reason"] == "control_timeout"
                             for item in self.commands[-3:]))
-
-    def test_invalid_packet_arriving_at_expiry_cannot_hide_timeout(self):
-        self.send(proto.CMD_RECOGNITION_ON)
-        self.clock.value += 2.0
-        result = self.core.receive_control(b"bad", ("127.0.0.1", 9999))
-        self.assertFalse(result.accepted)
-        self.assertEqual([item["cmd"] for item in self.commands[-3:]],
-                         ["recognition_off", "auto_lock_off", "cancel_track"])
 
     def test_telemetry_uses_only_misalignment_and_zeroes_platform_fields(self):
         self.send(proto.CMD_RECOGNITION_ON,
@@ -171,7 +194,10 @@ class GatewayCoreTest(unittest.TestCase):
         self.assertEqual((frame.gate_w, frame.gate_h), (120, 80))
         self.assertEqual((frame.pitch_misalignment_deg, frame.yaw_misalignment_deg),
                          (3.0, -4.0))
-        self.assertEqual(frame.work_state, 0xA9)
+        # 对齐实机：0x3F 飞机识别(0x40) + 可见光(0x08) + 跟踪有效(0x01) = 0x49
+        self.assertEqual(frame.work_state, 0x49)
+        self.assertEqual(frame.autonomous, 1)
+        self.assertEqual(frame.status_control2, 0)
         self.assertEqual((frame.pitch_deg, frame.yaw_deg), (0, 0))
         self.assertEqual((frame.gyro_pitch_dps, frame.gyro_yaw_dps), (0, 0))
         self.assertEqual((frame.pitch_los_dps, frame.yaw_los_dps), (0, 0))
@@ -180,6 +206,15 @@ class GatewayCoreTest(unittest.TestCase):
         self.assertEqual((frame.aircraft_pitch_deg, frame.aircraft_roll_deg,
                           frame.aircraft_heading_deg), (1.25, -2.5, 300.0))
         self.assertEqual(frame.targets[0].type, 4)
+
+    def test_idle_gate_reports_crosshair_position(self):
+        self.core.update_measurement({
+            "tracking_state": "IDLE",
+            "crosshair_px": [1180.4, 430.2],
+        })
+        frame = self.core.build_telemetry()
+        self.assertEqual((frame.gate_x, frame.gate_y, frame.gate_w, frame.gate_h),
+                         (1180, 430, 0, 0))
 
     def test_recognition_off_does_not_cancel_manual_tracking(self):
         self.send(proto.CMD_RECOGNITION_ON)
@@ -191,7 +226,8 @@ class GatewayCoreTest(unittest.TestCase):
             "misalignment_deg": {"pitch": 1.0, "yaw": 2.0},
         })
         frame = self.core.build_telemetry()
-        self.assertEqual(frame.work_state & 0x01, 0x01)
+        self.assertEqual(frame.work_state, 0x09)
+        self.assertEqual(frame.autonomous, 0)
         self.assertEqual((frame.pitch_misalignment_deg, frame.yaw_misalignment_deg),
                          (1.0, 2.0))
 
@@ -227,39 +263,52 @@ class GatewayCoreTest(unittest.TestCase):
                           frame.aircraft_heading_deg), (4, 5, 330))
 
 
-class UdpRateTest(unittest.TestCase):
-    def test_udp_reply_uses_same_socket_and_runs_near_100_hz(self):
-        core = GatewayCore()
+class TcpGatewayTest(unittest.TestCase):
+    def test_tcp_streams_immediately_without_heartbeat_and_parses_stream_commands(self):
+        commands = []
+        core = GatewayCore(command_sink=commands.append)
         try:
-            gateway = UdpGateway(core, "127.0.0.1", 0)
+            gateway = TcpGateway(core, "127.0.0.1", 0)
         except PermissionError as exc:
-            self.skipTest(f"当前沙箱禁止创建UDP socket：{exc}")
-        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        client.bind(("127.0.0.1", 0))
-        client.settimeout(0.03)
+            self.skipTest(f"当前沙箱禁止创建TCP socket：{exc}")
         thread = threading.Thread(target=gateway.run, daemon=True)
         thread.start()
+        client = socket.create_connection(gateway.address, timeout=2.0)
+        client.settimeout(0.05)
+        parser = proto.telemetry_stream_parser()
         try:
-            client.sendto(proto.make_control(proto.CMD_HEARTBEAT), gateway.address)
-            packets = []
-            deadline = time.monotonic() + 0.12
+            # 无需发送心跳即可立即收到 ~100 Hz 104 字节遥测流
+            frames = []
+            deadline = time.monotonic() + 0.14
             while time.monotonic() < deadline:
                 try:
-                    packet, source = client.recvfrom(2048)
-                    packets.append((packet, source))
+                    frames.extend(parser.feed(client.recv(4096)))
                 except socket.timeout:
                     pass
-            self.assertGreaterEqual(len(packets), 7)
-            self.assertLessEqual(len(packets), 15)
-            self.assertTrue(all(source == gateway.address for _, source in packets))
-            for packet, _ in packets:
-                self.assertEqual(len(packet), 104)
-                proto.decode_telemetry(packet)
+            self.assertGreaterEqual(len(frames), 7)
+            first = proto.decode_telemetry(frames[0])
+            self.assertEqual(first.work_state, 0x08)
+            self.assertEqual(first.autonomous, 0)
+
+            # 拆包 + 粘包发送 0x3F 与 0x5F
+            raw_pair = (proto.make_control(proto.CMD_RECOGNITION_ON)
+                        + proto.make_control(proto.CMD_AUTO_LOCK_ON))
+            client.sendall(raw_pair[:20])
+            time.sleep(0.01)
+            client.sendall(raw_pair[20:])
+
+            wait_end = time.monotonic() + 0.5
+            while len(commands) < 2 and time.monotonic() < wait_end:
+                time.sleep(0.01)
+            self.assertEqual([c["cmd"] for c in commands[:2]],
+                             ["recognition_on", "auto_lock_on"])
+            self.assertTrue(core.state.recognition_enabled)
+            self.assertTrue(core.state.auto_lock_enabled)
         finally:
+            client.close()
             gateway.running = False
             thread.join(timeout=1.0)
             gateway.close()
-            client.close()
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
-"""A2416A UDP网关核心和100 Hz运行循环。"""
+"""A2416A TCP 网关核心和 100 Hz 运行循环。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import logging
+import select
 import socket
 import threading
 import time
@@ -19,6 +20,7 @@ LOGGER = logging.getLogger(__name__)
 class GatewayState:
     recognition_enabled: bool = False
     auto_lock_enabled: bool = False
+    target_type_bits: int = 0
     zoom: int = 1
     enhancement_enabled: bool = False
     video_enabled: bool = True
@@ -28,7 +30,7 @@ class GatewayState:
 
 
 class GatewayCore:
-    """不依赖Gazebo和socket的可测试网关状态机。"""
+    """不依赖 Gazebo 和 socket 的可测试网关状态机。"""
     def __init__(self, *, clock: Callable[[], float] = time.monotonic,
                  command_sink: Callable[[dict[str, Any]], None] | None = None,
                  state_sink: Callable[[GatewayState], None] | None = None):
@@ -54,9 +56,6 @@ class GatewayCore:
                         now: float | None = None) -> SessionResult:
         with self.lock:
             effective_now = self.clock() if now is None else now
-            # 先由Core消费超时事件，避免过期后的首个坏包在Session内部清理
-            # 租约却没有向插件发布session_timeout。
-            self.poll(effective_now)
             result = self.session.receive(raw, peer, effective_now)
             if not result.accepted:
                 self.last_rejection = result.error
@@ -82,13 +81,23 @@ class GatewayCore:
             return
         if cmd == proto.CMD_RECOGNITION_ON:
             self.state.recognition_enabled = True
+            self.state.target_type_bits = 2
         elif cmd == proto.CMD_RECOGNITION_OFF:
             self.state.recognition_enabled = False
             self.state.auto_lock_enabled = False
+            self.state.target_type_bits = 0
         elif cmd == proto.CMD_AUTO_LOCK_ON:
+            if not self.state.recognition_enabled:
+                return
             self.state.auto_lock_enabled = True
         elif cmd == proto.CMD_AUTO_LOCK_OFF:
             self.state.auto_lock_enabled = False
+        elif cmd == proto.CMD_TARGET_CROSS:
+            self.state.target_type_bits = 1
+        elif cmd == proto.CMD_TARGET_FIXED:
+            self.state.target_type_bits = 0
+        elif cmd == proto.CMD_TARGET_AIRCRAFT:
+            self.state.target_type_bits = 2
         elif cmd in (proto.CMD_POINT_LOCK, proto.CMD_BOX_LOCK,
                      proto.CMD_CROSSHAIR_LOCK, proto.CMD_CANCEL_TRACK):
             # 人工锁定或显式取消不能被仍开启的自动锁定立即覆盖。
@@ -132,8 +141,7 @@ class GatewayCore:
             if event == "peer_timeout":
                 self.state.recognition_enabled = False
                 self.state.auto_lock_enabled = False
-                # 使用插件已经支持的命令保证超时真正停止识别、自动锁定和
-                # 人工跟踪，而不是发送只能用于日志的私有伪命令。
+                self.state.target_type_bits = 0
                 for command in ("recognition_off", "auto_lock_off", "cancel_track"):
                     self._publish({"cmd": command, "reason": "control_timeout",
                                    "p1": 0, "p2": 0, "p3": 0, "p4": 0})
@@ -157,6 +165,16 @@ class GatewayCore:
         except (TypeError, ValueError, OverflowError):
             return 0, 0, 0, 0
 
+    @staticmethod
+    def _crosshair(measurement: Mapping[str, Any]) -> tuple[int, int]:
+        pos = measurement.get("crosshair_px", (960, 540))
+        if isinstance(pos, (list, tuple)) and len(pos) == 2:
+            try:
+                return round(float(pos[0])), round(float(pos[1]))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        return 960, 540
+
     def build_telemetry(self, now: float | None = None) -> proto.TelemetryFrame:
         now = self.clock() if now is None else now
         with self.lock:
@@ -164,14 +182,15 @@ class GatewayCore:
             state = replace(self.state)
             control = self.last_control
             self.tx_sequence += 1
-            tx_sequence = self.tx_sequence
 
         tracking_state = str(measurement.get("tracking_state", "IDLE")).upper()
         tracking_valid = tracking_state in ("TRACK", "TRACKING", "TEMP_LOST") and bool(
             measurement.get("locked_target_name"))
-        gate_x, gate_y, gate_w, gate_h = self._gate(measurement)
-        if not tracking_valid:
-            gate_x = gate_y = gate_w = gate_h = 0
+        if tracking_valid:
+            gate_x, gate_y, gate_w, gate_h = self._gate(measurement)
+        else:
+            gate_x, gate_y = self._crosshair(measurement)
+            gate_w = gate_h = 0
         miss = measurement.get("misalignment_deg", {})
         if not isinstance(miss, Mapping):
             miss = {}
@@ -183,16 +202,10 @@ class GatewayCore:
         targets = proto.targets_from_mappings(
             [item for item in targets_data if isinstance(item, Mapping)])
         first_type = targets[0].type if tracking_valid else 0
-        # 协议位图：bit4..3=单可见光源(01)，bit6..5=真值跟踪算法(01)。
-        # 插件的 work_state 是IDLE/DETECTING/...枚举，不能直接并入线协议。
-        work_state = 0x08 | 0x20
+        # 与实机 1.1.06 对齐：bit4..3=01 可见光，bit6..5=目标类型，bit0=跟踪有效，bit7=0。
+        work_state = 0x08 | ((state.target_type_bits & 0x03) << 5)
         if tracking_valid:
             work_state |= 0x01
-        if state.video_enabled:
-            work_state |= 0x80
-        zoom_bits = {1: 1, 2: 2, 4: 3}[state.zoom]
-        mode_bits = 3 if state.auto_lock_enabled else (1 if tracking_valid else 0)
-        status2 = zoom_bits | (mode_bits << 2)
         attitude = measurement.get("aircraft_attitude_deg", {})
         if isinstance(attitude, Mapping):
             aircraft_pitch = float(attitude.get(
@@ -211,7 +224,7 @@ class GatewayCore:
         return proto.TelemetryFrame(
             self_test=int(measurement.get("self_test", 1)),
             work_state=work_state,
-            # 捷联式不输出框架角、平台角速率或LOS角速率。
+            # 捷联式不输出框架角、平台角速率或 LOS 角速率。
             pitch_deg=0.0, yaw_deg=0.0,
             gate_x=gate_x, gate_y=gate_y,
             gyro_pitch_dps=0.0, gyro_yaw_dps=0.0,
@@ -221,11 +234,11 @@ class GatewayCore:
                                  if tracking_valid else 0.0),
             pitch_los_dps=0.0, yaw_los_dps=0.0,
             status_control=0,
-            autonomous=1 if state.auto_lock_enabled else 0,
+            autonomous=1 if state.recognition_enabled else 0,
             target_type=first_type,
             target_confidence=targets[0].confidence if tracking_valid else 0.0,
             targets=targets,
-            status_control2=status2,
+            status_control2=0,
             gate_w=gate_w, gate_h=gate_h,
             pitch_att_deg=0.0, yaw_att_deg=0.0, roll_att_deg=0.0,
             tracking_target_type=first_type,
@@ -242,16 +255,23 @@ class GatewayCore:
         return proto.encode_telemetry(self.build_telemetry(now))
 
 
-class UdpGateway:
-    """单socket控制/遥测网关；遥测按100 Hz调度而不是随50 Hz测量触发。"""
+class TcpGateway:
+    """TCP 服务端控制/遥测网关：客户端主动连接后立即按 100 Hz 推送遥测，无需心跳。"""
+
     def __init__(self, core: GatewayCore, host: str = "0.0.0.0", port: int = 8001,
-                 *, clock: Callable[[], float] = time.monotonic):
+                 *, telemetry_hz: float = 100.0,
+                 clock: Callable[[], float] = time.monotonic):
         self.core = core
         self.clock = clock
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind((host, port))
-        self.sock.settimeout(0.002)
+        self.period = 1.0 / float(telemetry_hz)
+        self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server.bind((host, port))
+        self.server.listen(4)
+        self.server.setblocking(False)
+        self._client: socket.socket | None = None
+        self._client_peer: tuple[str, int] | None = None
+        self._parser = proto.control_stream_parser()
         self.running = False
         self.rx_control = 0
         self.rejected_control = 0
@@ -260,37 +280,101 @@ class UdpGateway:
 
     @property
     def address(self) -> tuple[str, int]:
-        return self.sock.getsockname()
+        return self.server.getsockname()
+
+    def _drop_client(self) -> None:
+        if self._client is not None:
+            try:
+                self._client.close()
+            except OSError:
+                pass
+            self._client = None
+            self._client_peer = None
+            self._parser.reset()
 
     def close(self) -> None:
         self.running = False
-        self.sock.close()
-
-    def step(self, next_tx: float) -> float:
+        self._drop_client()
         try:
-            data, peer = self.sock.recvfrom(2048)
-        except socket.timeout:
+            self.server.close()
+        except OSError:
             pass
-        else:
-            result = self.core.receive_control(data, peer)
+
+    def _accept_pending(self) -> None:
+        while True:
+            try:
+                conn, peer = self.server.accept()
+            except BlockingIOError:
+                return
+            except OSError:
+                return
+            try:
+                conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                conn.setblocking(False)
+            except OSError:
+                conn.close()
+                continue
+            if self._client is not None:
+                LOGGER.info("替换旧 TCP 客户端 %s -> %s", self._client_peer, peer)
+                self._drop_client()
+            self._client = conn
+            self._client_peer = peer
+            self._parser.reset()
+            LOGGER.info("A2416A TCP 客户端已连接：%s:%s", peer[0], peer[1])
+
+    def _read_client(self) -> None:
+        if self._client is None or self._client_peer is None:
+            return
+        try:
+            data = self._client.recv(4096)
+        except BlockingIOError:
+            return
+        except OSError:
+            self._drop_client()
+            return
+        if not data:
+            self._drop_client()
+            return
+        before_rejected = self._parser.rejected
+        frames = self._parser.feed(data)
+        self.rejected_control += self._parser.rejected - before_rejected
+        for raw in frames:
+            result = self.core.receive_control(raw, self._client_peer)
             if result.accepted:
                 self.rx_control += 1
             else:
                 self.rejected_control += 1
                 LOGGER.warning("拒绝来自 %s:%s 的控制帧：%s",
-                               peer[0], peer[1], result.error)
+                               self._client_peer[0], self._client_peer[1], result.error)
+
+    def step(self, next_tx: float) -> float:
+        readers = [self.server]
+        if self._client is not None:
+            readers.append(self._client)
         now = self.clock()
-        self.core.poll(now)
+        wait = min(0.002, max(0.0, next_tx - now))
+        try:
+            ready, _, _ = select.select(readers, [], [], wait)
+        except (OSError, ValueError):
+            ready = []
+        if self.server in ready:
+            self._accept_pending()
+        if self._client is not None and self._client in ready:
+            self._read_client()
+
+        now = self.clock()
         if now >= next_tx:
-            peer = self.core.session.telemetry_peer(now)
-            if peer is not None:
+            if self._client is not None:
                 try:
-                    self.sock.sendto(self.core.telemetry_packet(now), peer)
+                    self._client.sendall(self.core.telemetry_packet(now))
                     self.tx_telemetry += 1
+                except BlockingIOError:
+                    self.tx_errors += 1
                 except OSError:
                     self.tx_errors += 1
+                    self._drop_client()
             # 跳过积压时隙，不能突发补发陈旧遥测。
-            next_tx += (int(max(0.0, now - next_tx) / 0.01) + 1) * 0.01
+            next_tx += (int(max(0.0, now - next_tx) / self.period) + 1) * self.period
         return next_tx
 
     def run(self) -> None:

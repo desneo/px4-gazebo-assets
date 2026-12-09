@@ -34,6 +34,9 @@ CMD_RECOGNITION_ON = 0x3F
 CMD_RECOGNITION_OFF = 0xF3
 CMD_AUTO_LOCK_ON = 0x5F
 CMD_AUTO_LOCK_OFF = 0xF5
+CMD_TARGET_CROSS = 0x62
+CMD_TARGET_FIXED = 0x63
+CMD_TARGET_AIRCRAFT = 0x64
 CMD_IMAGE_ENHANCE_ON = 0x6F
 CMD_IMAGE_ENHANCE_OFF = 0xF6
 CMD_IP_SET = 0x8F
@@ -70,6 +73,9 @@ COMMAND_NAMES = {
     CMD_RECOGNITION_OFF: "recognition_off",
     CMD_AUTO_LOCK_ON: "auto_lock_on",
     CMD_AUTO_LOCK_OFF: "auto_lock_off",
+    CMD_TARGET_CROSS: "target_cross",
+    CMD_TARGET_FIXED: "target_fixed",
+    CMD_TARGET_AIRCRAFT: "target_aircraft",
     CMD_IMAGE_ENHANCE_ON: "image_enhance_on",
     CMD_IMAGE_ENHANCE_OFF: "image_enhance_off",
     CMD_IP_SET: "ip_set",
@@ -473,3 +479,69 @@ def targets_from_mappings(items: Sequence[Mapping[str, Any]]) -> tuple[Telemetry
     targets = [TelemetryTarget.from_mapping(item) for item in items[:4]]
     targets.extend(TelemetryTarget() for _ in range(4 - len(targets)))
     return tuple(targets)
+
+
+class FrameStreamParser:
+    """TCP 字节流定长二进制帧同步解析器（支持拆包、粘包与错字节重同步）。"""
+
+    def __init__(self, *, header: bytes, length: int, size: int,
+                 validator, max_buffer: int = 65536):
+        self._prefix = header + bytes((length,))
+        self._size = size
+        self._validator = validator
+        self._max_buffer = max_buffer
+        self._buf = bytearray()
+        self.rejected = 0
+
+    def reset(self) -> None:
+        self._buf.clear()
+
+    def feed(self, chunk: bytes | bytearray | memoryview) -> list[bytes]:
+        if not chunk:
+            return []
+        self._buf.extend(chunk)
+        if len(self._buf) > self._max_buffer:
+            del self._buf[:-self._max_buffer]
+        frames: list[bytes] = []
+        prefix = self._prefix
+        size = self._size
+        while len(self._buf) >= size:
+            idx = self._buf.find(prefix)
+            if idx < 0:
+                keep = len(prefix) - 1
+                self.rejected += max(0, len(self._buf) - keep)
+                del self._buf[:-keep]
+                break
+            if idx > 0:
+                self.rejected += idx
+                del self._buf[:idx]
+            if len(self._buf) < size:
+                break
+            candidate = bytes(self._buf[:size])
+            try:
+                self._validator(candidate)
+            except ValueError:
+                self.rejected += 1
+                del self._buf[:1]
+                continue
+            frames.append(candidate)
+            del self._buf[:size]
+        return frames
+
+
+def control_stream_parser() -> FrameStreamParser:
+    return FrameStreamParser(
+        header=CONTROL_HEADER,
+        length=CONTROL_LENGTH,
+        size=CONTROL_SIZE,
+        validator=decode_control,
+    )
+
+
+def telemetry_stream_parser() -> FrameStreamParser:
+    return FrameStreamParser(
+        header=TELEMETRY_HEADER,
+        length=TELEMETRY_LENGTH,
+        size=TELEMETRY_SIZE,
+        validator=decode_telemetry,
+    )

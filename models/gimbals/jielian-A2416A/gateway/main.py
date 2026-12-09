@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""连接Gazebo JSON话题与A2416A标准UDP报文。"""
+"""连接 Gazebo JSON 话题与 A2416A 标准 TCP 报文。"""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ import threading
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from gateway.service import GatewayCore, UdpGateway  # noqa: E402
+from gateway.service import GatewayCore, TcpGateway  # noqa: E402
 
 
 def _gate(payload: dict):
@@ -52,7 +52,7 @@ def _detection_boxes(payload: dict) -> tuple[tuple, ...]:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="A2416A 二进制UDP网关")
+    parser = argparse.ArgumentParser(description="A2416A 二进制 TCP 网关")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--topic-prefix", default="/jielian_a2416a")
@@ -108,10 +108,10 @@ def main() -> int:
 
     core = GatewayCore(command_sink=publish, state_sink=sync_video_state)
     try:
-        gateway = UdpGateway(core, args.host, args.port)
+        gateway = TcpGateway(core, args.host, args.port)
     except OSError as exc:
         sender.close()
-        print(f"A2416A UDP网关启动失败：{exc}", file=sys.stderr)
+        print(f"A2416A TCP网关启动失败：{exc}", file=sys.stderr)
         return 2
 
     def image_callback(msg: Image) -> None:
@@ -153,7 +153,7 @@ def main() -> int:
     monitor_thread.start()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_args: setattr(gateway, "running", False))
-    print(f"A2416A网关：UDP {gateway.address[0]}:{gateway.address[1]}，遥测100 Hz",
+    print(f"A2416A网关：TCP {gateway.address[0]}:{gateway.address[1]}，遥测100 Hz",
           flush=True)
     print(f"A2416A H.264视频：{WIDTH}x{HEIGHT}@25Hz -> "
           f"rtp://{args.rtp_host}:{args.rtp_port}", flush=True)

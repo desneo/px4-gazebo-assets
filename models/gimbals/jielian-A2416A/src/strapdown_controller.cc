@@ -439,7 +439,8 @@ void StrapdownController::OnCommand(const gz::msgs::StringMsg &message)
   else if (*command == "auto_lock_on") tracker_.SetAutoLock(true, lastSimTime_);
   else if (*command == "auto_lock_off") tracker_.SetAutoLock(false, lastSimTime_);
   else if (*command == "point_lock") ok = tracker_.PointLock(p1, p2, lastSimTime_);
-  else if (*command == "box_lock") ok = tracker_.BoxLock({p1, p2, p3, p4}, lastSimTime_);
+  else if (*command == "box_lock")
+    ok = tracker_.BoxLock({p1 - p3 / 2.0, p2 - p4 / 2.0, p3, p4}, lastSimTime_);
   else if (*command == "crosshair_lock") ok = tracker_.CrosshairLock(lastSimTime_);
   else if (*command == "cancel_track") tracker_.Cancel();
   else if (*command == "crosshair_move") tracker_.MoveCrosshair(p1, p2, lastSimTime_);
@@ -451,7 +452,8 @@ void StrapdownController::OnCommand(const gz::msgs::StringMsg &message)
            *command == "image_enhance_off" || *command == "ip_set" ||
            *command == "video_on" || *command == "video_off" ||
            *command == "osd_full" || *command == "osd_half" ||
-           *command == "osd_off")
+           *command == "osd_off" || *command == "target_cross" ||
+           *command == "target_fixed" || *command == "target_aircraft")
     detail = "handled_by_gateway";
   else
   {

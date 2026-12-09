@@ -272,7 +272,7 @@ class GroundStation:
                 box = box_to_source(self.drag_start, end, self.width, self.height, self.zoom)
                 self.client.send(0xB8, p1=box.x, p2=box.y, p3=box.width, p4=box.height)
                 self.auto_lock_enabled = False
-                self.last_action = f"框选锁定：({box.x},{box.y}) {box.width}x{box.height}"
+                self.last_action = f"框选锁定：中心({box.x},{box.y}) {box.width}x{box.height}"
             self.drag_start = self.drag_end = None
 
     def _text(self, image, lines):

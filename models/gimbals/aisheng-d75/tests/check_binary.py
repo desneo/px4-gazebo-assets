@@ -42,11 +42,11 @@ def main() -> None:
     print("归中……")
     send(proto.CMD_RECENTER)
     time.sleep(1.0)
-    print("手动 yaw +30°/s，持续 1 s……")
+    print("手动 yaw +5°/s，持续 1 s……")
     end = time.monotonic() + 1.0
     while time.monotonic() < end:
         send(proto.CMD_FRAME_MOVE, p1=50, p2=0)
-        time.sleep(0.05)
+        time.sleep(0.065)
     time.sleep(0.6)
 
     # 清空命令阶段积压的遥测，避免把旧包计入速率。

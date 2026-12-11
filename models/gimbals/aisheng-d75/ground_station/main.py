@@ -46,6 +46,10 @@ BUTTON_W = 140
 BUTTON_H = 34
 BUTTON_GAP = 8
 JOYSTICK_RADIUS = 44
+MANUAL_RATE_UNIT_DPS = 0.1
+MANUAL_MAX_RATE_DPS = 10.0
+MANUAL_SEND_INTERVAL_S = 0.065
+UNLOCK_SETTLE_WAIT_S = 0.25
 JOYSTICK_Y = DISPLAY_H + 190
 INPUT_Y = DISPLAY_H + 92
 BUTTON_ROWS = (
@@ -245,15 +249,18 @@ class TelemetryClient:
     """TCP 客户端：主动连接导引头/网关 8001 端口，流式接收遥测并发送控制帧。"""
 
     def __init__(self, host: str, control_port: int, *, on_telemetry=None,
-                 discrete_spacing_s: float = 0.045):
+                 discrete_spacing_s: float = 0.05,
+                 after_rate_spacing_s: float = 0.065):
         self.host = host
         self.control_port = control_port
         self.on_telemetry = on_telemetry
         self.discrete_spacing_s = max(0.0, float(discrete_spacing_s))
+        self.after_rate_spacing_s = max(0.0, float(after_rate_spacing_s))
         self.sock: socket.socket | None = None
         self._sock_lock = threading.Lock()
         self._tx_lock = threading.Lock()
-        self._last_discrete_tx = 0.0
+        self._last_tx_cmd: int | None = None
+        self._last_tx_mono = 0.0
         self._parser = proto.telemetry_stream_parser()
         self.latest: proto.TelemetryFrame | None = None
         # 整体替换快照，使转发线程使用同一报文的序号、接收时间与解析结果。
@@ -347,23 +354,29 @@ class TelemetryClient:
 
     def send(self, command: int, **kwargs):
         payload = proto.make_control(command, **kwargs)
-        discrete = command not in (0x00, proto.CMD_FRAME_MOVE)
         with self._tx_lock:
-            if discrete and self.discrete_spacing_s > 0.0:
-                # 真实导引头同一 TCP 包内粘连多帧会丢弃后续帧，离散指令保持最小间隔。
-                gap = self.discrete_spacing_s - (time.monotonic() - self._last_discrete_tx)
-                if gap > 0.0:
-                    self._closed.wait(gap)
-                    if self.closing:
-                        return
+            if command != 0x00 and self._last_tx_cmd is not None:
+                spacing = (
+                    self.after_rate_spacing_s
+                    if self._last_tx_cmd == proto.CMD_FRAME_MOVE
+                    else self.discrete_spacing_s
+                )
+                if spacing > 0.0:
+                    # 真实导引头离散帧后需 >=50ms、0xB1 后需 >=65ms 冷却窗口。
+                    gap = spacing - (time.monotonic() - self._last_tx_mono)
+                    if gap > 0.0:
+                        self._closed.wait(gap)
+                        if self.closing:
+                            return
             with self._sock_lock:
                 sock = self.sock
             if sock is None:
                 return
             try:
                 sock.sendall(payload)
-                if discrete:
-                    self._last_discrete_tx = time.monotonic()
+                if command != 0x00:
+                    self._last_tx_cmd = command
+                    self._last_tx_mono = time.monotonic()
             except OSError as exc:
                 self._drop_socket(sock)
                 if not self.closing:
@@ -391,8 +404,8 @@ class ManualController:
 
     def set_velocity(self, yaw: float, pitch: float, hold: float | None = 0.25):
         with self.lock:
-            self.yaw = max(-60.0, min(60.0, yaw))
-            self.pitch = max(-60.0, min(60.0, pitch))
+            self.yaw = max(-MANUAL_MAX_RATE_DPS, min(MANUAL_MAX_RATE_DPS, yaw))
+            self.pitch = max(-MANUAL_MAX_RATE_DPS, min(MANUAL_MAX_RATE_DPS, pitch))
             # 摇杆按住时持续发送，键盘点动仍按 hold 到期停车。
             self.until = None if hold is None else time.monotonic() + hold
             self.active = True
@@ -406,12 +419,12 @@ class ManualController:
                     if self.until is None or time.monotonic() < self.until:
                         self.client.send(
                             proto.CMD_FRAME_MOVE,
-                            p1=int(round(self.yaw / 60.0 * 100.0)),
-                            p2=int(round(self.pitch / 60.0 * 100.0)))
+                            p1=max(-100, min(100, int(round(self.yaw / MANUAL_RATE_UNIT_DPS)))),
+                            p2=max(-100, min(100, int(round(self.pitch / MANUAL_RATE_UNIT_DPS)))))
                     else:
                         self.client.send(proto.CMD_FRAME_MOVE, p1=0, p2=0)
                         self.active = False
-            time.sleep(0.05)
+            time.sleep(MANUAL_SEND_INTERVAL_S)
 
     def stop(self):
         with self.lock:
@@ -730,7 +743,7 @@ class GCS:
     def _update_joystick(self, x, y):
         self.joystick_values = joystick_axes(x, y)
         yaw, pitch = self.joystick_values
-        self.manual.set_velocity(20.0 * yaw, 20.0 * pitch, hold=None)
+        self.manual.set_velocity(MANUAL_MAX_RATE_DPS * yaw, MANUAL_MAX_RATE_DPS * pitch, hold=None)
 
     def _release_joystick(self):
         if self.joystick:
@@ -774,9 +787,12 @@ class GCS:
         return True
 
     def _unlock_if_locked(self):
-        frame = self.client.latest
-        if frame is not None and ((frame.status_control >> 5) & 0x7) == 1:
+        frame = getattr(self.client, "latest", None)
+        if frame is not None and ((frame.status_control >> 5) & 0x7) <= 2:
             self.client.send(proto.CMD_FRAME_UNLOCK)
+            closed = getattr(self.client, "_closed", None)
+            if closed is not None:
+                closed.wait(UNLOCK_SETTLE_WAIT_S)
 
     def _activate(self, action):
         self._release_joystick()
@@ -794,8 +810,9 @@ class GCS:
             self.client.send(proto.CMD_CANCEL_LOCK)
             self.last_cmd = "已发送：取消锁定"
         elif action == "auto":
-            # 真实吊舱需先开启自主识别(0x3F)，再开启自动锁定(0x5F)
+            # 真实吊舱需先开启自主识别(0x3F)，电锁态需先解除电锁再开启自动锁定(0x5F)
             self.client.send(proto.CMD_AUTO_RECOGNITION_ON)
+            self._unlock_if_locked()
             self.client.send(proto.CMD_AUTO_LOCK_ON)
             self.last_cmd = "已发送：自主识别 + 自动锁定"
         elif action == "auto_off":
@@ -1035,16 +1052,16 @@ class GCS:
         elif key == ord(" "):
             self._activate("stop")
         elif key in (ord("w"), 82):
-            self.manual_pitch = 60.0
+            self.manual_pitch = MANUAL_MAX_RATE_DPS
             self.manual.set_velocity(self.manual_yaw, self.manual_pitch)
         elif key in (ord("s"), 84):
-            self.manual_pitch = -60.0
+            self.manual_pitch = -MANUAL_MAX_RATE_DPS
             self.manual.set_velocity(self.manual_yaw, self.manual_pitch)
         elif key in (ord("a"), 81):
-            self.manual_yaw = -60.0
+            self.manual_yaw = -MANUAL_MAX_RATE_DPS
             self.manual.set_velocity(self.manual_yaw, self.manual_pitch)
         elif key in (ord("d"), 83):
-            self.manual_yaw = 60.0
+            self.manual_yaw = MANUAL_MAX_RATE_DPS
             self.manual.set_velocity(self.manual_yaw, self.manual_pitch)
 
     def _draw_text(self, image, text, x, y, color=(255, 255, 255), scale=0.55):

@@ -26,6 +26,13 @@ from gz.msgs10.stringmsg_pb2 import StringMsg  # noqa: E402
 from gz.transport13 import Node  # noqa: E402
 
 
+FRAME_MOVE_UNIT_DPS = 0.1
+FRAME_MOVE_MAX_DPS = 10.0
+DISCRETE_COOLDOWN_S = 0.045
+AFTER_RATE_COOLDOWN_S = 0.055
+UNLOCK_SETTLE_S = 0.20
+
+
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
@@ -57,6 +64,12 @@ class Gateway:
         self.last_control: proto.ControlFrame | None = None
         self.last_control_mono = 0.0
         self.locked = True
+        self.unlock_settle_until = 0.0
+        self.unlock_settle_s = UNLOCK_SETTLE_S
+        self.discrete_cooldown_s = DISCRETE_COOLDOWN_S
+        self.after_rate_cooldown_s = AFTER_RATE_COOLDOWN_S
+        self.last_rx_cmd: int | None = None
+        self.last_rx_mono = 0.0
         self.recognition_enabled = False
         self.auto_lock = False
         self.target_algo = 0  # 00 固定目标, 01 十字靶, 10 车辆/无人机
@@ -260,10 +273,12 @@ class Gateway:
     def _build_telemetry(self, data: dict) -> proto.TelemetryFrame:
         with self.lock:
             locked = self.locked
+            settling = (not locked) and (time.monotonic() < getattr(self, "unlock_settle_until", 0.0))
             recog = self.recognition_enabled
             auto = self.auto_lock
             target_algo = self.target_algo
             goto_target = self.goto_target
+            manual_active = self.manual_active
             last_control = self.last_control
             zoom = self.zoom
             active_lens = self.active_lens
@@ -310,7 +325,7 @@ class Gateway:
             servo = 1
         elif tracking_valid:
             servo = 6
-        elif goto_target is not None:
+        elif goto_target is not None or manual_active:
             servo = 5
         else:
             servo = 4
@@ -371,7 +386,7 @@ class Gateway:
         aircraft_roll = last_control.aircraft_roll_deg if last_control else 0.0
         aircraft_heading = last_control.aircraft_heading_deg if last_control else 0.0
         return proto.TelemetryFrame(
-            self_test=1 if tracking.get("fault") is None else 2,
+            self_test=2 if tracking.get("fault") is not None else (3 if settling else 1),
             work_state=work_state,
             pitch_deg=pitch, yaw_deg=yaw,
             gate_x=gate_x, gate_y=gate_y,
@@ -501,45 +516,89 @@ class Gateway:
         self._on_control_frame(frame)
 
     def _on_control_frame(self, frame: proto.ControlFrame) -> None:
+        if frame.command == 0x00:
+            return
+        now = time.monotonic()
+        last_rx_cmd = getattr(self, "last_rx_cmd", None)
+        last_rx_mono = getattr(self, "last_rx_mono", 0.0)
+        if last_rx_cmd is not None:
+            cooldown = (
+                getattr(self, "after_rate_cooldown_s", AFTER_RATE_COOLDOWN_S)
+                if last_rx_cmd == proto.CMD_FRAME_MOVE
+                else getattr(self, "discrete_cooldown_s", DISCRETE_COOLDOWN_S)
+            )
+            if cooldown > 0.0 and (now - last_rx_mono) < cooldown:
+                self._log(
+                    f"冷却窗口内丢弃命令 0x{frame.command:02X} "
+                    f"(gap={(now - last_rx_mono) * 1000:.1f}ms < {cooldown * 1000:.0f}ms)"
+                )
+                return
+        key = None
         if frame.command != proto.CMD_FRAME_MOVE:
             key = (frame.command, frame.p1, frame.p2, frame.p3, frame.p4)
-            now = time.monotonic()
             if key == self.last_discrete and now - self.last_discrete_time < 0.2:
                 return
-            self.last_discrete = key
-            self.last_discrete_time = now
+        self.last_rx_cmd = frame.command
+        self.last_rx_mono = now
         with self.lock:
             self.last_control = frame
-            self.last_control_mono = time.monotonic()
+            self.last_control_mono = now
             self.rx_control += 1
-        self._handle(frame)
+        accepted = self._handle(frame)
+        if accepted is not False and key is not None:
+            self.last_discrete = key
+            self.last_discrete_time = now
+
+    def _servo_ready_for_motion(self, cmd: int) -> bool:
+        now = time.monotonic()
+        with self.lock:
+            locked = self.locked
+            settling = now < getattr(self, "unlock_settle_until", 0.0)
+        if locked:
+            self._log(f"电锁状态下拒绝伺服指令 0x{cmd:02X}")
+            return False
+        if settling:
+            self._log(f"电锁解除自检稳定期内拒绝伺服指令 0x{cmd:02X}")
+            return False
+        return True
 
     def _handle(self, frame: proto.ControlFrame) -> None:
         cmd = frame.command
         if cmd == 0x00:
             return
         if cmd == proto.CMD_FRAME_UNLOCK:
+            now = time.monotonic()
             with self.lock:
+                was_locked = self.locked
                 self.locked = False
                 self.manual_active = False
+                self.manual_until = 0.0
+                settle_s = getattr(self, "unlock_settle_s", UNLOCK_SETTLE_S)
+                if was_locked and settle_s > 0.0:
+                    self.unlock_settle_until = now + settle_s
             self._publish({"cmd": "stop"})
             self._log("电锁解除")
         elif cmd == proto.CMD_FRAME_LOCK:
             self._publish({"cmd": "stop"})
             with self.lock:
                 self.locked = True
+                self.unlock_settle_until = 0.0
                 self.auto_lock = False
                 self.tracking_command = False
                 self.goto_target = None
                 self.lock_after_goto = False
+                self.manual_until = 0.0
                 self.manual_active = False
             self._log("框架电锁")
         elif cmd in (proto.CMD_SPECIFIED_ANGLE, proto.CMD_SPECIFIED_ANGLE_LOCK):
+            if not self._servo_ready_for_motion(cmd):
+                return False
             self._goto(frame.p1 / 100.0, frame.p2 / 100.0,
                        cmd == proto.CMD_SPECIFIED_ANGLE_LOCK)
         elif cmd == proto.CMD_RECENTER:
+            if not self._servo_ready_for_motion(cmd):
+                return False
             with self.lock:
-                self.locked = False
                 self.goto_target = None
                 self.lock_after_goto = False
                 self.tracking_command = False
@@ -573,12 +632,14 @@ class Gateway:
                 self.target_algo = 2
             self._log("目标类型：车辆/无人机")
         elif cmd == proto.CMD_AUTO_LOCK_ON:
+            if not self._servo_ready_for_motion(cmd):
+                return False
             with self.lock:
                 if not self.recognition_enabled:
                     self._log("未开启自主识别(0x3F)，忽略自动锁定(0x5F)")
-                    return
-                self.locked = False
+                    return False
                 self.auto_lock = True
+                self.manual_until = 0.0
                 self.manual_active = False
             self._try_auto_lock()
             self._log("自动锁定开启")
@@ -590,16 +651,16 @@ class Gateway:
                 self.manual_active = False
             self._log("自动锁定关闭")
         elif cmd == proto.CMD_POINT_LOCK:
-            with self.lock:
-                self.locked = False
+            if not self._servo_ready_for_motion(cmd):
+                return False
             self._point_lock(frame.p1, frame.p2)
         elif cmd == proto.CMD_BOX_LOCK:
-            with self.lock:
-                self.locked = False
+            if not self._servo_ready_for_motion(cmd):
+                return False
             self._box_lock(frame.p1, frame.p2, frame.p3, frame.p4)
         elif cmd == proto.CMD_CURSOR_LOCK:
-            with self.lock:
-                self.locked = False
+            if not self._servo_ready_for_motion(cmd):
+                return False
             self._cursor_lock()
         elif cmd == proto.CMD_CANCEL_LOCK:
             self._publish({"cmd": "stop"})
@@ -609,11 +670,20 @@ class Gateway:
                 self.manual_active = False
             self._log("取消锁定")
         elif cmd == proto.CMD_FRAME_MOVE:
-            if self.locked:
-                self._log("电锁状态下拒绝框架移动")
+            if frame.p1 == 0 and frame.p2 == 0:
+                with self.lock:
+                    if self.locked:
+                        return
+                    self.manual_active = False
+                    self.manual_until = 0.0
+                    self.goto_target = None
+                    self.tracking_command = False
+                self._publish({"cmd": "manual", "yaw": 0.0, "pitch": 0.0})
                 return
-            yaw = clamp(frame.p1 / 100.0 * 60.0, -60.0, 60.0)
-            pitch = clamp(frame.p2 / 100.0 * 60.0, -60.0, 60.0)
+            if not self._servo_ready_for_motion(cmd):
+                return
+            yaw = clamp(frame.p1 * FRAME_MOVE_UNIT_DPS, -FRAME_MOVE_MAX_DPS, FRAME_MOVE_MAX_DPS)
+            pitch = clamp(frame.p2 * FRAME_MOVE_UNIT_DPS, -FRAME_MOVE_MAX_DPS, FRAME_MOVE_MAX_DPS)
             with self.lock:
                 starting = not self.manual_active
                 self.manual_active = True
@@ -670,9 +740,7 @@ class Gateway:
                 self.goto_target is None
                 or self.tracking_command
                 or self.manual_active
-                or self.locked
             )
-            self.locked = False
             self.goto_target = (clamp(yaw, -60.0, 60.0), clamp(pitch, -80.0, 30.0))
             self.lock_after_goto = lock_after
             self.tracking_command = False

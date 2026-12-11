@@ -41,6 +41,12 @@ class TcpSessionTest(unittest.TestCase):
             ],
         }
         g.locked = True
+        g.unlock_settle_until = 0.0
+        g.unlock_settle_s = 0.20
+        g.discrete_cooldown_s = 0.045
+        g.after_rate_cooldown_s = 0.055
+        g.last_rx_cmd = None
+        g.last_rx_mono = 0.0
         g.recognition_enabled = False
         g.auto_lock = False
         g.target_algo = 0
@@ -86,6 +92,8 @@ class TcpSessionTest(unittest.TestCase):
         self.assertEqual(self.gateway.telemetry_peer, second.getsockname())
 
     def test_fragmented_and_concatenated_control_frames_parse_cleanly(self):
+        self.gateway.locked = False
+        self.gateway.discrete_cooldown_s = 0.0
         client = self.connect_client()
         payload = (
             b"\xff\x00"
@@ -103,6 +111,8 @@ class TcpSessionTest(unittest.TestCase):
         self.assertTrue(self.gateway.auto_lock)
 
     def test_auto_lock_requires_recognition_and_0xF5_preserves_recognition(self):
+        self.gateway.locked = False
+        self.gateway.discrete_cooldown_s = 0.0
         # 真实吊舱：未开 0x3F 直接发 0x5F 无效
         self.gateway._on_control(proto.make_control(proto.CMD_AUTO_LOCK_ON))
         self.assertFalse(self.gateway.auto_lock)
@@ -138,6 +148,8 @@ class TcpSessionTest(unittest.TestCase):
         self.assertEqual(tlm.targets[0].type, 0)
 
     def test_box_lock_uses_center_and_size_and_0x53_toggles_lens(self):
+        self.gateway.locked = False
+        self.gateway.discrete_cooldown_s = 0.0
         self.gateway._on_control(proto.make_control(
             proto.CMD_BOX_LOCK, p1=1060, p2=440, p3=200, p4=160))
         self.assertEqual(self.published[-1]["cmd"], "track")
@@ -169,6 +181,7 @@ class TcpSessionTest(unittest.TestCase):
         self.assertEqual(self.gateway.tx_telemetry, 0)
 
     def test_consecutive_specified_angle_updates_without_repeated_stop(self):
+        self.gateway.locked = False
         self.gateway._handle(proto.ControlFrame(
             command=proto.CMD_SPECIFIED_ANGLE, p1=1000, p2=-5200))
         self.assertEqual(self.gateway.goto_target, (10.0, -52.0))
@@ -179,6 +192,81 @@ class TcpSessionTest(unittest.TestCase):
             command=proto.CMD_SPECIFIED_ANGLE, p1=1500, p2=-6000))
         self.assertEqual(self.gateway.goto_target, (15.0, -60.0))
         self.assertEqual(self.published, [{"cmd": "stop"}])
+
+    def test_strict_electric_lock_and_unlock_settle_guard_motion_commands(self):
+        self.gateway.discrete_cooldown_s = 0.0
+        self.gateway.after_rate_cooldown_s = 0.0
+        self.gateway.unlock_settle_s = 0.08
+        # 电锁态下拒收 0x90 / 0xB7 / 0x5F / 0xB1，不得隐式解锁
+        self.gateway._on_control(proto.make_control(proto.CMD_AUTO_RECOGNITION_ON))
+        self.assertTrue(self.gateway.recognition_enabled)
+        self.gateway._on_control(proto.make_control(proto.CMD_SPECIFIED_ANGLE, p1=1000, p2=-500))
+        self.gateway._on_control(proto.make_control(proto.CMD_POINT_LOCK, p1=960, p2=540))
+        self.gateway._on_control(proto.make_control(proto.CMD_AUTO_LOCK_ON))
+        self.gateway._on_control(proto.make_control(proto.CMD_FRAME_MOVE, p1=50, p2=0))
+        self.assertTrue(self.gateway.locked)
+        self.assertIsNone(self.gateway.goto_target)
+        self.assertFalse(self.gateway.tracking_command)
+        self.assertFalse(self.gateway.auto_lock)
+        self.assertFalse(self.gateway.manual_active)
+        self.assertEqual(self.published, [])
+
+        # 下发 0x9E 后进入自检稳定期（self_test=3），期内仍拒收 0x90
+        self.gateway._on_control(proto.make_control(proto.CMD_FRAME_UNLOCK))
+        self.assertFalse(self.gateway.locked)
+        tlm_settling = self.gateway._build_telemetry(self.gateway.latest)
+        self.assertEqual((tlm_settling.status_control >> 5) & 0x7, 4)
+        self.assertEqual(tlm_settling.self_test, 3)
+        self.gateway._on_control(proto.make_control(proto.CMD_SPECIFIED_ANGLE, p1=1000, p2=-500))
+        self.assertIsNone(self.gateway.goto_target)
+
+        # 稳定期结束后恢复 self_test=1，正常响应 0x90
+        time.sleep(0.09)
+        tlm_ready = self.gateway._build_telemetry(self.gateway.latest)
+        self.assertEqual(tlm_ready.self_test, 1)
+        self.gateway._on_control(proto.make_control(proto.CMD_SPECIFIED_ANGLE, p1=1000, p2=-500))
+        self.assertEqual(self.gateway.goto_target, (10.0, -5.0))
+
+    def test_frame_move_uses_0p1_dps_scale_and_updates_servo_state(self):
+        self.gateway.locked = False
+        self.gateway.discrete_cooldown_s = 0.0
+        self.gateway.after_rate_cooldown_s = 0.0
+        self.gateway._on_control(proto.make_control(proto.CMD_FRAME_MOVE, p1=50, p2=-80))
+        self.assertTrue(self.gateway.manual_active)
+        self.assertEqual(self.published[-1], {"cmd": "manual", "yaw": 5.0, "pitch": -8.0})
+        tlm_moving = self.gateway._build_telemetry(self.gateway.latest)
+        self.assertEqual((tlm_moving.status_control >> 5) & 0x7, 5)
+
+        # 双零停车立即切回自稳(4)并清零 manual_until，连续三帧幂等
+        for _ in range(3):
+            self.gateway._on_control(proto.make_control(proto.CMD_FRAME_MOVE, p1=0, p2=0))
+        self.assertFalse(self.gateway.manual_active)
+        self.assertEqual(self.gateway.manual_until, 0.0)
+        self.assertEqual(self.published[-1], {"cmd": "manual", "yaw": 0.0, "pitch": 0.0})
+        tlm_stopped = self.gateway._build_telemetry(self.gateway.latest)
+        self.assertEqual((tlm_stopped.status_control >> 5) & 0x7, 4)
+
+    def test_cooldown_drops_too_fast_frames_after_discrete_and_rate(self):
+        self.gateway.locked = False
+        # 离散帧后 <45ms 的后续帧被丢弃，>=45ms 后恢复接收
+        self.gateway._on_control(proto.make_control(proto.CMD_AUTO_RECOGNITION_ON))
+        self.gateway._on_control(proto.make_control(proto.CMD_AUTO_LOCK_ON))
+        self.assertTrue(self.gateway.recognition_enabled)
+        self.assertFalse(self.gateway.auto_lock)
+        time.sleep(0.05)
+        self.gateway._on_control(proto.make_control(proto.CMD_AUTO_LOCK_ON))
+        self.assertTrue(self.gateway.auto_lock)
+
+        # 0xB1 后 <55ms 的双零停止帧被丢弃，>=55ms 后正常停转
+        time.sleep(0.05)
+        self.gateway._on_control(proto.make_control(proto.CMD_FRAME_MOVE, p1=50, p2=0))
+        self.assertTrue(self.gateway.manual_active)
+        time.sleep(0.02)
+        self.gateway._on_control(proto.make_control(proto.CMD_FRAME_MOVE, p1=0, p2=0))
+        self.assertTrue(self.gateway.manual_active)
+        time.sleep(0.045)
+        self.gateway._on_control(proto.make_control(proto.CMD_FRAME_MOVE, p1=0, p2=0))
+        self.assertFalse(self.gateway.manual_active)
 
 
 if __name__ == "__main__":

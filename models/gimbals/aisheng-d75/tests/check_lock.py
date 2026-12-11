@@ -81,7 +81,7 @@ def main() -> None:
     ok &= b is not None
 
     send(proto.CMD_FRAME_UNLOCK)
-    b, p = wait_for(lambda b, _p: ((b.status_control >> 5) & 0x7) == 4, 3)
+    b, p = wait_for(lambda b, _p: ((b.status_control >> 5) & 0x7) == 4 and b.self_test != 3, 3)
     print("unlock:", "ok" if b else "timeout")
     ok &= b is not None
 

@@ -56,25 +56,29 @@ def main() -> None:
                 peak_pitch = max(peak_pitch, abs(float(data["pitch"]["vel"])))
             except (KeyError, TypeError, ValueError):
                 pass
-            time.sleep(0.05)
+            time.sleep(0.065)
         for _ in range(3):
             send(proto.CMD_FRAME_MOVE, p1=0, p2=0)
-            time.sleep(0.05)
+            time.sleep(0.065)
         time.sleep(0.4)
         return peak_yaw, peak_pitch
 
     send(proto.CMD_FRAME_UNLOCK)
+    time.sleep(0.3)
     send(proto.CMD_RECENTER)
     time.sleep(1.0)
     results = {}
     peaks = {}
-    peaks["yaw+"] = drive(100, 0, 3.0)
+    # 0xB1 参数 ±100 对应真机 ±10.0°/s；驱动至机械限位并校验手动转速峰值。
+    peaks["yaw+"] = drive(100, 0, 7.0)
     results["yaw+"] = joint()
-    peaks["yaw-"] = drive(-100, 0, 3.0)
+    peaks["yaw-"] = drive(-100, 0, 13.0)
     results["yaw-"] = joint()
-    peaks["pitch+"] = drive(0, 100, 3.0)
+    send(proto.CMD_RECENTER)
+    time.sleep(1.5)
+    peaks["pitch+"] = drive(0, 100, 4.0)
     results["pitch+"] = joint()
-    peaks["pitch-"] = drive(0, -100, 3.0)
+    peaks["pitch-"] = drive(0, -100, 12.0)
     results["pitch-"] = joint()
     print("angles", results)
     print("peaks", peaks)
@@ -85,9 +89,9 @@ def main() -> None:
         elif not (-60.5 <= value[0] <= 60.5 and -80.5 <= value[1] <= 30.5):
             ok = False
     for yaw_peak, pitch_peak in peaks.values():
-        if yaw_peak > 60.5 or pitch_peak > 60.5:
+        if yaw_peak > 11.5 or pitch_peak > 11.5:
             ok = False
-    if max(p[0] for p in peaks.values()) < 20.0 and max(p[1] for p in peaks.values()) < 20.0:
+    if max(p[0] for p in peaks.values()) < 7.5 or max(p[1] for p in peaks.values()) < 7.5:
         ok = False
     print("框架限位/框架转速检查通过" if ok else "框架限位/框架转速检查失败")
     send(proto.CMD_RECENTER)

@@ -45,7 +45,7 @@ class ManualControllerTest(unittest.TestCase):
         started = time.monotonic()
         self.assertTrue(self.client.wait_for(
             lambda sent: sent and sent[-1][0] - started >= 0.6))
-        self.assertTrue(all(params["p1"] == 33 and params["p2"] == 0
+        self.assertTrue(all(params["p1"] == 100 and params["p2"] == 0
                             for _stamp, _command, params in self.client.sent))
         station._release_joystick()
         self.assertFalse(station.joystick)
@@ -56,7 +56,7 @@ class ManualControllerTest(unittest.TestCase):
         self.assertEqual(len(self.client.sent), stopped_count)
 
     def test_keyboard_jog_expires_and_stops(self):
-        self.manual.set_velocity(60.0, -60.0, hold=0.15)
+        self.manual.set_velocity(10.0, -10.0, hold=0.15)
         self.assertTrue(self.client.wait_for(
             lambda sent: len(sent) >= 2 and sent[-1][2] == {"p1": 0, "p2": 0}))
         self.assertEqual(self.client.sent[0][2], {"p1": 100, "p2": -100})
@@ -86,7 +86,7 @@ class ManualControllerTest(unittest.TestCase):
             original_send(command, **params)
 
         self.client.send = blocking_send
-        self.manual.set_velocity(60.0, 0.0, hold=None)
+        self.manual.set_velocity(10.0, 0.0, hold=None)
         self.assertTrue(entered.wait(1.0))
         stopped = threading.Event()
         worker = threading.Thread(target=lambda: (self.manual.stop(), stopped.set()))
@@ -100,7 +100,7 @@ class ManualControllerTest(unittest.TestCase):
         self.assertEqual(self.client.sent[-1][2], {"p1": 0, "p2": 0})
 
     def test_close_stops_held_drag_and_ends_worker(self):
-        self.manual.set_velocity(60.0, 0.0, hold=None)
+        self.manual.set_velocity(10.0, 0.0, hold=None)
         self.assertTrue(self.client.wait_for(lambda sent: bool(sent)))
         self.manual.close()
         self.assertFalse(self.manual.thread.is_alive())

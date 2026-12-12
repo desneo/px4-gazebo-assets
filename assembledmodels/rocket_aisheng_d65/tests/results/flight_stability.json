@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "passed": true,
+  "settings": {
+    "hover_settle_s": 5.0,
+    "spectral_band_hz": [
+      5.0,
+      35.0
+    ],
+    "spectral_window_s": 4.0,
+    "attitude_trend_window_s": 0.5,
+    "rate_error_rms_limit_dps": 2.0,
+    "rate_error_p95_limit_dps": 4.0,
+    "rate_error_max_limit_dps": 10.0,
+    "rate_hf_rms_limit_dps": 0.5,
+    "attitude_p95_limit_deg": 0.1,
+    "attitude_peak_to_peak_limit_deg": 0.5,
+    "allocator_unachieved_ratio_limit": 0.01,
+    "allocator_unachieved_continuous_limit_s": 0.1,
+    "unallocated_torque_p99_limit": 0.002,
+    "motor_floor_threshold": 0.001,
+    "motor_floor_ratio_limit": 0.01,
+    "camera_los_required": true,
+    "camera_los_p95_limit_px": 6.0,
+    "camera_los_max_limit_px": 15.0
+  },
+  "hover": {
+    "ulog_time_s": [
+      30.224,
+      55.208
+    ],
+    "gazebo_time_s": [
+      30.224,
+      55.204
+    ],
+    "skipped_initial_s": 5.0
+  },
+  "axes": {
+    "roll": {
+      "rate_error_rms_dps": 0.06737209731996299,
+      "rate_error_p95_dps": 0.1318912702032678,
+      "rate_error_max_dps": 0.24211322131747717,
+      "spectral_band": {
+        "sample_hz": 124.99999999995826,
+        "rms_dps": 0.041711167659386345,
+        "peak_hz": 9.249999999996911,
+        "peak_psd_dps2_hz": 0.0003418849384430817
+      },
+      "attitude_detrended_p95_deg": 0.007786891343350992,
+      "attitude_detrended_peak_to_peak_deg": 0.037822770728662886,
+      "checks": {
+        "rate_error_rms": true,
+        "rate_error_p95": true,
+        "rate_error_max": true,
+        "rate_hf_rms": true,
+        "attitude_p95": true,
+        "attitude_peak_to_peak": true
+      },
+      "passed": true
+    },
+    "pitch": {
+      "rate_error_rms_dps": 0.16333066586699893,
+      "rate_error_p95_dps": 0.30333658390566814,
+      "rate_error_max_dps": 0.42803535378579055,
+      "spectral_band": {
+        "sample_hz": 124.99999999995826,
+        "rms_dps": 0.040083529923648914,
+        "peak_hz": 8.999999999996994,
+        "peak_psd_dps2_hz": 0.00027457552788966643
+      },
+      "attitude_detrended_p95_deg": 0.01029186864377285,
+      "attitude_detrended_peak_to_peak_deg": 0.031855222730042654,
+      "checks": {
+        "rate_error_rms": true,
+        "rate_error_p95": true,
+        "rate_error_max": true,
+        "rate_hf_rms": true,
+        "attitude_p95": true,
+        "attitude_peak_to_peak": true
+      },
+      "passed": true
+    }
+  },
+  "allocator": {
+    "unachieved_ratio": 0.0,
+    "longest_unachieved_s": 0.0,
+    "axes": {
+      "roll": {
+        "unallocated_torque_p99": 1.2074960977770398e-08
+      },
+      "pitch": {
+        "unallocated_torque_p99": 1.74937304109335e-08
+      }
+    },
+    "checks": {
+      "unachieved_ratio": true,
+      "longest_unachieved": true,
+      "unallocated_roll": true,
+      "unallocated_pitch": true
+    },
+    "passed": true
+  },
+  "motors": {
+    "floor_threshold": 0.001,
+    "motors": [
+      {
+        "index": 0,
+        "floor_ratio": 0.0,
+        "passed": true
+      },
+      {
+        "index": 1,
+        "floor_ratio": 0.0,
+        "passed": true
+      },
+      {
+        "index": 2,
+        "floor_ratio": 0.0,
+        "passed": true
+      },
+      {
+        "index": 3,
+        "floor_ratio": 0.0,
+        "passed": true
+      }
+    ],
+    "passed": true
+  },
+  "camera_los": {
+    "available": true,
+    "required": true,
+    "passed": true,
+    "source": "seeker telemetry camera.quat_world",
+    "modes": [
+      "IDLE"
+    ],
+    "total_valid_rows": 2498,
+    "invalid_rows": 0,
+    "image": {
+      "width": 1920,
+      "height": 1080,
+      "horizontal_fov_deg": 38.00000000000887
+    },
+    "p95_radial_px": 0.6465401192074517,
+    "max_radial_px": 1.415962675752521,
+    "horizontal_peak_to_peak_px": 2.174714869062525,
+    "vertical_peak_to_peak_px": 1.6631781084138417,
+    "limits": {
+      "p95_radial_px": 6.0,
+      "max_radial_px": 15.0
+    }
+  },
+  "inputs": {
+    "ulog": {
+      "path": "/tmp/rocket-aisheng-d65-flight.IL2nnU/rootfs/log/2026-12-12/11_38_14.ulg",
+      "sha256": "6013124f76194cf70bb32afda384d2a912cd8f7cef14cd688ee243122bbfaac7"
+    },
+    "flight_report": {
+      "path": "/tmp/rocket-aisheng-d65-flight.IL2nnU/flight.json",
+      "sha256": "0fc83d9bbd263b9eccce15b7e1a1f170d40f973d972b3410aeb67619192b2b9f"
+    },
+    "config": {
+      "path": "/tmp/rocket-aisheng-d65-flight.IL2nnU/models/rocket_aisheng_d65/parameters.json",
+      "sha256": "c901a82cfb5ff911a700565c91d0ce81c20dfdf293d74dee61e9c33f8064c8a3"
+    }
+  }
+}

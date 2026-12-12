@@ -45,8 +45,10 @@
    - 原生电机、气动与加速度/jerk 限制（水平 15 m/s²、向上 12 m/s²、向下 6 m/s²）直接继承火箭基础模型。
 3. **动态飞行与机载跟踪验收门禁**：
    - 完整飞行剖面：起飞 → `30 s` 悬停 → `200 km/h` 持续 `30 s` 巡航 → `300 km/h` 持续 `10 s` 冲刺 → 降落停机；
-   - 捷联或两轴跟踪验收需同步记录导引头真实遥测：确认达到额定遥测频率、目标有效 `TRACK`、捷联平台专有字段全零（或两轴关节跟随稳定），原始归档结果按需保存于 `docs/validation.md`。
-4. **02 多机场景接入端口约定（若需接入 PX4 02 场景）**：
+   - 捷联或两轴跟踪验收需同步记录导引头真实遥测：确认达到额定遥测频率、目标有效 `TRACK`、捷联平台专有字段全零（或两轴关节跟随稳定），原始归档结果按需保存于 `docs/validation.md`；
+   - 飞行检查脚本 `run_flight_check.sh` 应支持 `PX4_INSTANCE` 覆盖（或先停止旧 SITL 后重启验收）；视图渲染/截图脚本（如 `render_views.py`）必须在 `try/finally` 中清理自身启动的 headless `gz sim` 子进程，防止残留后台进程。
+4. **02 多机场景与 CJ 运行时集成（若需接入 `../PX4-Autopilot`）**：
    - 逐机话题前缀 `/uav_<id>/pod`；
-   - 逐机控制/二进制遥测端口 `8001 + id - 1`，原始二进制备用转发 `9000 + id - 1`，JSON 转发 `9100 + id - 1`，内部 RTP `7001 + id - 1`，RTSP `8554 + id - 1`；
-   - 同步在仓库根目录 `.gitignore` 中添加 `assembledmodels/rocket_<model_name>/runtime/`。
+   - 逐机控制/二进制遥测端口 `8001 + id - 1`，原始二进制备用转发 `9000 + id - 1`，JSON 转发 `9100 + id - 1`，内部 RTP `7001 + id - 1`，RTSP `8554 + id - 1`（独立挂载 `/<model_name>`）；
+   - 同步在仓库根目录 `.gitignore` 中添加 `assembledmodels/rocket_<model_name>/runtime/`；
+   - 完整的 `../PX4-Autopilot` 侧 02 场景与 `--simulink`（CJ）集成清单及回归验收见 [PX4 02 场景与 CJ 运行时集成规范](./px4-scenario02-integration.md)。

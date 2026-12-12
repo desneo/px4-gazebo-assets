@@ -253,10 +253,79 @@ def check_deliverables_and_docs(model_dir: Path, rep: Reporter) -> None:
     else:
         rep.ok("文档清洁度检查通过（无临时阶段命名）")
 
+    check_limits = model_dir / "tests/check_limits.py"
+    if check_limits.is_file():
+        text = check_limits.read_text(encoding="utf-8", errors="replace")
+        if "--control-port" in text:
+            rep.ok("tests/check_limits.py 支持 --control-port 端口覆盖")
+        else:
+            rep.warn("tests/check_limits.py 建议支持 --control-port，避免宿主机端口冲突")
+
+
+def check_zero_cross_references(
+    model_dir: Path, assembly_dir: Path | None, rep: Reporter
+) -> None:
+    """扫描新建组件与载机装配目录，确保与仓库其他导引头型号零代码/插件耦合。"""
+    gimbals_root = REPO_ROOT / "models/gimbals"
+    forbidden: set[str] = set()
+    if gimbals_root.is_dir():
+        for entry in gimbals_root.iterdir():
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+            if entry.resolve() == model_dir.resolve():
+                continue
+            forbidden.add(entry.name)
+            forbidden.add(entry.name.replace("-", "_"))
+            forbidden.add(entry.name.replace("-", "_").lower())
+    if model_dir.name not in ("two_axis_pod", "aisheng-d75"):
+        forbidden.add("two_axis::GimbalController")
+
+    if not forbidden:
+        rep.ok("零跨型号引用审计跳过（无可比对兄弟型号）")
+        return
+
+    pattern = re.compile(
+        r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(tok) for tok in sorted(forbidden, key=len, reverse=True)) + r")(?![A-Za-z0-9_])"
+    )
+    skip_dirs = {"docs", "build", "runtime", "__pycache__", "results", ".git", "cad"}
+    skip_files = {"README.md", ".source_baseline.json"}
+    code_suffixes = {".py", ".cc", ".hh", ".h", ".sdf", ".json", ".ini", ".sh"}
+
+    roots = [model_dir]
+    if assembly_dir is not None:
+        roots.append(assembly_dir)
+
+    hits: list[str] = []
+    for root in roots:
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root)
+            if any(part in skip_dirs for part in rel.parts) or path.name in skip_files:
+                continue
+            if path.suffix not in code_suffixes and path.name != "CMakeLists.txt":
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                match = pattern.search(line)
+                if match:
+                    hits.append(f"{root.name}/{rel}:{lineno} ({match.group(1)})")
+                    if len(hits) >= 20:
+                        break
+            if len(hits) >= 20:
+                break
+
+    if hits:
+        rep.fail("检测到跨型号代码/插件耦合引用：\n  " + "\n  ".join(hits))
+    else:
+        scope = model_dir.name + (f" + {assembly_dir.name}" if assembly_dir else "")
+        rep.ok(f"零跨型号引用静态审计通过（{scope}）")
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="校验导引头组件交付物与仓库契约")
     parser.add_argument("--model-dir", required=True, help="待校验导引头目录路径")
+    parser.add_argument("--assembly-dir", default="", help="可选载机装配目录路径（如 assembledmodels/rocket_<name>）")
     parser.add_argument("--arch", required=True, choices=("two-axis", "strapdown"), help="机构形式")
     parser.add_argument("--optics", default="single", choices=("single", "dual"), help="光学路数")
     parser.add_argument("--skip-git-check", action="store_true", help="跳过既有基础模型 Git 零修改检查")
@@ -265,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
     model_dir = Path(args.model_dir).resolve()
     if not model_dir.is_dir():
         print(f"[FAIL] 目录不存在：{model_dir}")
+        return 1
+    assembly_dir = Path(args.assembly_dir).resolve() if args.assembly_dir else None
+    if assembly_dir is not None and not assembly_dir.is_dir():
+        print(f"[FAIL] 载机装配目录不存在：{assembly_dir}")
         return 1
 
     rep = Reporter()
@@ -277,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     check_model_sdf(model_dir, args.arch, args.optics, rep)
     check_preview_world(model_dir, rep)
     check_deliverables_and_docs(model_dir, rep)
+    check_zero_cross_references(model_dir, assembly_dir, rep)
 
     print(
         f"\n汇总：{len(rep.passes)} 通过，{len(rep.warnings)} 警告，{len(rep.failures)} 失败"

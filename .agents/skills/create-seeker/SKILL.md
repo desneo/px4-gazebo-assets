@@ -22,8 +22,9 @@ description: >-
 2. **模型外观显式确认硬门禁（强制必停）**：
    - **禁止静默默认任何外观方案**。若用户未显式说明新导引头的外观来源（明确指定参考 `aisheng-d75`［双光保留双镜圈、单光裁剪长焦镜圈］、参考 `jielian-A2416A`，或明确给出自定义几何尺寸 / 新 CAD 网格），必须在规格确认环节先询问用户，未获明确答复前不得调用脚手架或编写模型生成器。
    - 当用户选择参考 `aisheng-d75` 的 CAD 网格（包络约 Ø84×91 mm）而外部产品规格书的标称包络不同（如 Ø75×84.5 mm 或 Ø65 mm 级）时，须向用户确认保持原复制 CAD 网格尺寸不作几何缩放，并在组件 `README.md` 记录标称值与仿真包络差异。
-3. **基础资产只读隔离**：
+3. **基础资产只读隔离与新旧型号完全解耦**：
    - 严禁修改 `models/gimbals/` 或 `models/vehicles/` 下任何已有基础模型的文件。若确实发现基础模型缺陷或能力缺口，必须按根目录 `AGENTS.md` 先列明缺口、原因、涉及文件与影响范围并取得显式授权。
+   - **默认完全自包含解耦**：新建型号的几何网格、C++ 控制器、Python 协议/网关/地面站、载机装配及 02 场景分支必须与参考基线完全分离。所需公共 C++ 算子复制到本组件 `controller/vendor/` 独立维护，使用独立命名空间、独立 Gazebo 插件注册名（`<model_name>::GimbalController` / `<model_name>::StrapdownController`）与 `CXX_VISIBILITY_PRESET hidden`，**禁止跨型号相对路径源码引用**，确保后续修改任一型号不影响其他型号。
 4. **协议传输与链路格式边界**：
    - **地面站 ↔ 导引头网关固定使用二进制帧**：控制指令与遥测回传严格按外部厂商报文协议的二进制字节帧收发（**不使用 JSON 文本控制导引头**）；内部仅在“网关 ↔ Gazebo C++ 插件”之间使用 Gazebo Transport JSON 话题解耦物理仿真与厂商协议。
    - **SITL 优先默认使用 TCP**：地面站连接导引头网关默认优先采用 **TCP**（网关作为 TCP 服务端监听，参考 `aisheng-d75` 流式切帧解析）。当外部产品规格书定义的是**串口（RS232/RS422/UART）**或未指定网络层时，SITL 仿真中统一将串口字节流映射为 **TCP 字节流**并保持原二进制帧格式不变；仅当真实设备明确走 UDP 或用户显式指定时才采用 UDP（参考 `jielian-A2416A` 单客户端会话模式）。
@@ -46,13 +47,14 @@ description: >-
    python3 .agents/skills/create-seeker/scripts/extract_doc_spec.py <文档路径1> [文档路径2 ...]
    ```
 2. 若输入包含外形装配图（`.jpg`/`.png`）或带矢量图的 `.pdf`，配合 `read_file` 工具直接检视版面与坐标示意。
-3. 对照 [外部规格提取与确认清单](./references/spec-intake-checklist.md) 梳理全部输入字段、默认值及潜在冲突点（如机械限速 vs 协议字段限幅、像素坐标原点、不支持硬件指令的拒绝策略）。
+3. **同系列衍生型号自动差量比对**：若新导引头基于仓库已有基线做衍生（如相近口径或改限位版本），先自动对协议文档做 SHA256/逐字节表比对，并逐字段对比基线 `parameters.json`/`parameters.ini` 的机械限位、转速、光学内参、质量与包络，在确认单中直接给出《与基线型号差异对照表》。
+4. 对照 [外部规格提取与确认清单](./references/spec-intake-checklist.md) 梳理全部输入字段、默认值及潜在冲突点（如机械限速 vs 协议字段限幅、像素坐标原点、不支持硬件指令的拒绝策略）。
 
-### 步骤二：人工规格与外观确认门禁（必停点）
+### 步骤二：人工规格与外观确认门禁（单轮决策必停点）
 
-在生成任何模型目录或业务代码前，按 [外部规格提取与确认清单](./references/spec-intake-checklist.md) 中的标准模板向用户输出 **《导引头规格与协议确认单》**，至少获得以下 5 项显式确认：
+在生成任何模型目录或业务代码前，按 [外部规格提取与确认清单](./references/spec-intake-checklist.md) 中的标准模板向用户输出 **《导引头规格与协议确认单》**（附推荐默认项），一次性取得以下 5 项显式确认；获批后连续自主推进全部实现、编译、单元测试、契约校验与实机/隔离验收，仅在需修改基础模型或推送远程仓库时暂停确认：
 
-1. **组件命名与交付范围**：目录名 `models/gimbals/<dir-name>/`、模型实体名 `<model_name>`，是否需要同步创建 `assembledmodels/rocket_<model_name>/` 载机装配（及 PX4 airframe 编号）。
+1. **组件命名、解耦策略与交付范围**：目录名 `models/gimbals/<dir-name>/`、模型实体名 `<model_name>`、默认完全解耦策略、是否同步创建 `assembledmodels/rocket_<model_name>/` 载机装配（及 PX4 airframe 编号），以及**是否同步集成到同级 `../PX4-Autopilot` 02 场景（含 `--simulink` CJ 运行时）**。
 2. **机构形式与光学路数**：捷联固定光轴 / 两轴机械云台；单路可见光 / 广角+长焦双路可见光；分辨率、帧率、视场角（`hfov` / `vfov`）及发现/跟踪距离上限。
 3. **模型外观方案（必选确认）**：明确参考 `aisheng-d75`（双光保留双镜圈，单光基于 `aisheng-d75` 裁剪长焦镜圈）、参考 `jielian-A2416A` 参数化圆柱几何，或采用用户指定的新几何/CAD 网格；确认标称包络与复制网格差异记录方式。
 4. **报文协议与传输会话**：
@@ -95,22 +97,26 @@ python3 .agents/skills/create-seeker/scripts/scaffold_seeker.py \
    - 实现 NVENC/NVDEC 硬件预检、编码前 OSD 叠加（检测红框、锁定白十字框、消隐模式）与固定 RTSP URL 推流。
    - 实现配套中文地面站（两轴保留摇杆/指定角/单轴归零/电锁，单镜头去掉广角/长焦按钮；捷联移除全部云台角度与摇杆控件）、独立的 JSON + 原始二进制双路有界队列转发、`ground_station/run.sh`（自动选用 `.venv-linux` 并支持 `--selftest` / `--snapshot`）以及基于进程身份核验的安全 `ground_station/stop.sh`。
 
-### 步骤五：可选载机装配生成
+### 步骤五：可选载机装配与 PX4 02 场景联合集成
 
-若用户确认交付范围包含载机装配（如安装至 `rocket_racing_quad`），阅读 [载机静态与动态装配规范](./references/vehicle-assembly.md)：
+1. **载机装配**：若用户确认交付范围包含载机装配（如安装至 `rocket_racing_quad`），阅读 [载机静态与动态装配规范](./references/vehicle-assembly.md)：
+   - 两轴装配参考 `assembledmodels/rocket_aisheng_d75/`（机身裁切、顶部安装或指定安装姿态、`pod_mount_joint` + 真实两轴关节 + `mount_dynamic=true`、单/双相机话题、PX4 airframe 派生与飞行稳定性检查）。
+   - 捷联装配参考 `assembledmodels/rocket_jielian_a2416a/`（机头替换静态预览、唯一固定 `seeker_mount_joint`、质量叠加与 `MPC_THR_HOVER` / 名义重心 / `CA_ROTOR*` / `EKF2_*` 派生、飞行与 50 Hz 跟踪联合验收）。
+2. **PX4 02 场景与 `--simulink`（CJ）集成**：若用户确认同步接入同级 `../PX4-Autopilot` 02 场景，阅读 [PX4 02 场景与 CJ 运行时集成规范](./references/px4-scenario02-integration.md)，完成 02 场景独立分支、CJ 运行时、单测/GUI 测试及文档同步。
 
-- 两轴装配参考 `assembledmodels/rocket_aisheng_d75/`（机身裁切、顶部安装或指定安装姿态、`pod_mount_joint` + 真实两轴关节 + `mount_dynamic=true`、单/双相机话题、PX4 airframe 派生与飞行稳定性检查）。
-- 捷联装配参考 `assembledmodels/rocket_jielian_a2416a/`（机头替换静态预览、唯一固定 `seeker_mount_joint`、质量叠加与 `MPC_THR_HOVER` / 名义重心 / `CA_ROTOR*` / `EKF2_*` 派生、飞行与 50 Hz 跟踪联合验收）。
-
-### 步骤六：分层测试、契约校验与文档同步
+### 步骤六：分层测试、契约校验与实机闭环验收
 
 1. **编译与单元测试**：构建 C++ 插件并运行 `ctest`，执行 Python 单元测试（覆盖协议黄金帧、坏包与校验错误、会话超时/粘包重同步、命令去重、像素换算、地面站 UI 与进程停止隔离）。
-2. **静态交付契约校验**：
+2. **静态交付契约与零跨引用校验**：
    ```bash
    python3 .agents/skills/create-seeker/scripts/validate_seeker_deliverables.py \
      --model-dir models/gimbals/<dir-name> \
      --arch <two-axis|strapdown> \
-     --optics <single|dual>
+     --optics <single|dual> \
+     [--assembly-dir assembledmodels/rocket_<model_name>]
    ```
-3. **Gazebo + 网关 + 视频 + 地面站回环验收**：在独立 `GZ_PARTITION` 下启动预览世界、网关与 RTSP 服务，运行 `bash models/gimbals/<dir-name>/ground_station/run.sh --selftest 5`（及手动/点选/自动锁定/动态目标跟踪回环脚本）；若环境缺少可用 NVIDIA GPU/NVCODEC，如实记录视频链路为硬件前置条件未满足，绝不改为软件编解码掩盖。
+3. **Gazebo + 网关 + 视频 + 地面站回环验收（允许自行重启本机 SITL）**：
+   - 验收脚本（如 `check_limits.py`、`check_los25.py`、`run_los25.sh`）支持通过参数/环境变量覆盖控制端口与话题前缀，并在 `try/finally` 中回收临时启动的 headless `gz sim` 进程。
+   - 若本机已有旧 SITL 占用端口或实例，验收阶段**可直接执行对应 `stop.sh` 停止并自行重启 SITL 进行验证**（单体独立测试亦可使用隔离端口组 + 独立 `GZ_PARTITION` 加速并行验证）；若网关日志出现外部局域网客户端持续抢占 TCP 控制端口，立即识别并提示用户。
+   - 运行 `bash models/gimbals/<dir-name>/ground_station/run.sh --selftest 5` 及限幅/锁定/动态跟踪回环脚本；若接入 02 场景，按 [PX4 02 场景与 CJ 运行时集成规范](./references/px4-scenario02-integration.md) 执行实机 `start.sh` → `test_gimbal_interfaces.py` → 限幅/PX4 遥测核验 → `stop.sh` 回收检查。若环境缺少可用 NVIDIA GPU/NVCODEC，如实记录视频链路为硬件前置条件未满足，绝不改为软件编解码掩盖。
 4. **文档同步**：完善组件 `README.md`、`docs/`（协议与验收说明），并按仓库规则同步更新根目录 `README.md` 的目录结构与使用状态说明。

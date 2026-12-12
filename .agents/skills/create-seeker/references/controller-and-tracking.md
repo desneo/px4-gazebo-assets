@@ -12,9 +12,10 @@
      - `<prefix>/telemetry`：插件 → 网关（物理测量、真值候选与跟踪状态）
      - `<prefix>/command_result`：插件 → 网关（指令执行确认或拒绝原因）
    - 好处：切换不同厂商协议或 TCP/UDP 传输层时，只需改造 Python 协议/网关层，物理与跟踪插件高度稳定可复用。
-2. **独立插件库与命名空间**：
-   - 新导引头拥有独立的 `CMakeLists.txt` 与插件动态库名（如 `gz-<dir-name>-controller`），构建输出到 `<model>/controller/build/lib`（两轴）或 `<model>/build/lib`（捷联），绝不覆盖已有模型插件库。
-   - 保持 `aisheng-d75/controller/CMakeLists.txt` 中对仓库公共控制器算子（`kinematics.cc`、`tracker.cc`、`mini_json.cc`）的只读相对路径引用，绝不修改被引用源文件。
+2. **独立插件库、独立插件类名与完全自包含解耦**：
+   - 新导引头拥有独立的 `CMakeLists.txt`、动态库名（如 `gz-<dir-name>-controller`）、独立 C++ 命名空间及独立 Gazebo 插件注册名（如 `<model_name>::GimbalController`、`<model_name>::TargetMotion`），并设置 `CXX_VISIBILITY_PRESET hidden`，防止多型号动态库符号或类名冲突。
+   - 所需的公共算子源码（`kinematics`、`tracker`、`mini_json`、`control`、`inertial_los` 等）统一复制到本组件 `controller/vendor/` 下独立维护，**严禁通过相对路径引用 `two_axis_pod`、`aisheng-d75` 或其他型号目录的源码**，确保后续任意调整单型号逻辑时零相互影响。
+   - 插件内默认话题前缀统一为 `/<model_name>/*`，不残留 `/two_axis_pod/*` 或其他型号名。
 
 ---
 

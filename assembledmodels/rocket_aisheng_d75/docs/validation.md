@@ -13,7 +13,7 @@
 - 生成质量 5.00 kg，PX4 airframe 4024；`base_link`、`mount_link`、`yaw_arm_link`、`camera_link` 和固定 `pod_mount_joint` 结构检查通过。
 - 控制器插件 `gz-aisheng-d75-controller`，`mount_dynamic=true`；广角/长焦相机话题分别为 `image` 和 `image_tele`。
 - 场景话题前缀 `/uav_<id>/pod` 生成检查通过；命令、遥测、结果和两路图像话题全部随前缀切换。
-- 生成模型在 Gazebo headless 中加载后，插件遥测 100 Hz，`/image` 与 `/image_tele` 两路相机话题均存在。
+- 生成模型在 Gazebo headless 中加载后，插件遥测 50 Hz（与厂家确认状态上报频率一致），`/image` 与 `/image_tele` 两路相机话题均存在。
 - 5 项动态装配单元测试通过，包含源模型哈希、质量/安装面、话题、PX4 机体和网格完整性。
 
 ## 02 场景导引头路径

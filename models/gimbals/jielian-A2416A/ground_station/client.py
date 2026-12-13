@@ -1,4 +1,4 @@
-"""A2416A TCP 主动连接控制与 100 Hz 遥测客户端。"""
+"""A2416A TCP 主动连接控制与 50 Hz 状态上报遥测客户端。"""
 from __future__ import annotations
 
 from dataclasses import dataclass

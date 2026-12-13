@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import configparser
 import json
 import logging
+import math
 from pathlib import Path
 import signal
 import sys
@@ -13,7 +15,19 @@ import threading
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from gateway.service import GatewayCore, TcpGateway  # noqa: E402
+from gateway.service import DEFAULT_TELEMETRY_HZ, GatewayCore, TcpGateway  # noqa: E402
+
+
+def _default_telemetry_hz(config_path: Path = ROOT / "parameters.ini") -> float:
+    cfg = configparser.ConfigParser()
+    if not config_path.is_file():
+        return DEFAULT_TELEMETRY_HZ
+    cfg.read(config_path, encoding="utf-8")
+    try:
+        hz = cfg.getfloat("network", "telemetry_hz", fallback=DEFAULT_TELEMETRY_HZ)
+    except ValueError:
+        return DEFAULT_TELEMETRY_HZ
+    return hz if math.isfinite(hz) and hz > 0.0 else DEFAULT_TELEMETRY_HZ
 
 
 def _gate(payload: dict):
@@ -60,6 +74,9 @@ def parse_args() -> argparse.Namespace:
                         help="Gazebo RGB图像话题；默认 <topic-prefix>/image")
     parser.add_argument("--rtp-host", default="127.0.0.1")
     parser.add_argument("--rtp-port", type=int, default=7001)
+    parser.add_argument("--telemetry-hz", type=float,
+                        default=_default_telemetry_hz(),
+                        help="状态上报遥测推送频率 Hz（默认读取 parameters.ini，厂家确认 50 Hz）")
     parser.add_argument("--verbose", action="store_true")
     return parser.parse_args()
 
@@ -108,8 +125,9 @@ def main() -> int:
 
     core = GatewayCore(command_sink=publish, state_sink=sync_video_state)
     try:
-        gateway = TcpGateway(core, args.host, args.port)
-    except OSError as exc:
+        gateway = TcpGateway(core, args.host, args.port,
+                             telemetry_hz=args.telemetry_hz)
+    except (OSError, ValueError) as exc:
         sender.close()
         print(f"A2416A TCP网关启动失败：{exc}", file=sys.stderr)
         return 2
@@ -153,8 +171,8 @@ def main() -> int:
     monitor_thread.start()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_args: setattr(gateway, "running", False))
-    print(f"A2416A网关：TCP {gateway.address[0]}:{gateway.address[1]}，遥测100 Hz",
-          flush=True)
+    print(f"A2416A网关：TCP {gateway.address[0]}:{gateway.address[1]}，"
+          f"遥测{gateway.telemetry_hz:g} Hz", flush=True)
     print(f"A2416A H.264视频：{WIDTH}x{HEIGHT}@25Hz -> "
           f"rtp://{args.rtp_host}:{args.rtp_port}", flush=True)
     try:

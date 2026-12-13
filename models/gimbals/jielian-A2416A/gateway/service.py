@@ -1,8 +1,9 @@
-"""A2416A TCP 网关核心和 100 Hz 运行循环。"""
+"""A2416A TCP 网关核心和 50 Hz 运行循环。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import logging
+import math
 import select
 import socket
 import threading
@@ -255,15 +256,22 @@ class GatewayCore:
         return proto.encode_telemetry(self.build_telemetry(now))
 
 
+DEFAULT_TELEMETRY_HZ = 50.0
+
+
 class TcpGateway:
-    """TCP 服务端控制/遥测网关：客户端主动连接后立即按 100 Hz 推送遥测，无需心跳。"""
+    """TCP 服务端控制/遥测网关：客户端主动连接后立即按 50 Hz 推送遥测，无需心跳。"""
 
     def __init__(self, core: GatewayCore, host: str = "0.0.0.0", port: int = 8001,
-                 *, telemetry_hz: float = 100.0,
+                 *, telemetry_hz: float = DEFAULT_TELEMETRY_HZ,
                  clock: Callable[[], float] = time.monotonic):
+        hz = float(telemetry_hz)
+        if not math.isfinite(hz) or hz <= 0.0:
+            raise ValueError("telemetry_hz 必须为有限正数")
         self.core = core
         self.clock = clock
-        self.period = 1.0 / float(telemetry_hz)
+        self.telemetry_hz = hz
+        self.period = 1.0 / hz
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind((host, port))

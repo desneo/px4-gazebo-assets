@@ -9,7 +9,7 @@
 - `parameters.ini`：模型、光学、跟踪、协议、网络、视频、浏览相机和演示目标的唯一人工配置源。
 - `scripts/generate_model.py`：确定性生成 `model.sdf` 和 `worlds/preview.sdf`。
 - `src/`：50 Hz 真值投影与单目标跟踪 Gazebo 插件。
-- `protocol/`、`gateway/`：45/104 字节二进制协议、100 Hz TCP 遥测和单客户端连接管理。
+- `protocol/`、`gateway/`：45/104 字节二进制协议、50 Hz TCP 状态上报遥测（厂家确认）和单客户端连接管理。
 - `video/`：NVENC H.264 编码、RTP/RTSP 发布、OSD 与 CLAHE。
 - `ground_station/`：视频、点选/框选、识别、自动锁定、变倍及独立 JSON/原始二进制转发界面。
 - `tests/`：模型、投影状态机、协议、网关、地面站和视频前置条件测试。

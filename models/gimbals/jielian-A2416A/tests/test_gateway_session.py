@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A2416A TCP 会话、命令白名单、实机对齐遥测映射和 100 Hz 调度测试。"""
+"""A2416A TCP 会话、命令白名单、实机对齐遥测映射和 50 Hz 调度测试。"""
 from pathlib import Path
 import socket
 import sys
@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from gateway.main import _default_telemetry_hz  # noqa: E402
 from gateway.service import GatewayCore, TcpGateway  # noqa: E402
 from gateway.session import ControlSession  # noqa: E402
 from protocol import codec as proto  # noqa: E402
@@ -264,6 +265,19 @@ class GatewayCoreTest(unittest.TestCase):
 
 
 class TcpGatewayTest(unittest.TestCase):
+    def test_default_telemetry_rate_is_fifty_hz_from_parameters(self):
+        self.assertEqual(_default_telemetry_hz(), 50.0)
+        core = GatewayCore()
+        try:
+            gateway = TcpGateway(core, "127.0.0.1", 0)
+        except PermissionError as exc:
+            self.skipTest(f"当前沙箱禁止创建TCP socket：{exc}")
+        try:
+            self.assertEqual(gateway.telemetry_hz, 50.0)
+            self.assertAlmostEqual(gateway.period, 0.02)
+        finally:
+            gateway.close()
+
     def test_tcp_streams_immediately_without_heartbeat_and_parses_stream_commands(self):
         commands = []
         core = GatewayCore(command_sink=commands.append)
@@ -277,15 +291,16 @@ class TcpGatewayTest(unittest.TestCase):
         client.settimeout(0.05)
         parser = proto.telemetry_stream_parser()
         try:
-            # 无需发送心跳即可立即收到 ~100 Hz 104 字节遥测流
+            # 无需发送心跳即可立即收到 ~50 Hz 104 字节遥测流（20 ms 周期）
             frames = []
-            deadline = time.monotonic() + 0.14
+            deadline = time.monotonic() + 0.24
             while time.monotonic() < deadline:
                 try:
                     frames.extend(parser.feed(client.recv(4096)))
                 except socket.timeout:
                     pass
-            self.assertGreaterEqual(len(frames), 7)
+            self.assertGreaterEqual(len(frames), 8)
+            self.assertLessEqual(len(frames), 16)
             first = proto.decode_telemetry(frames[0])
             self.assertEqual(first.work_state, 0x08)
             self.assertEqual(first.autonomous, 0)

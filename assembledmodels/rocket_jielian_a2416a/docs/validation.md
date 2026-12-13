@@ -39,4 +39,4 @@ bash assembledmodels/rocket_jielian_a2416a/tests/run_flight_check.sh headless
 - 共保存 8,530 帧内部捷联遥测，实测 50.0001 Hz，`measurement_seq` 从 11 递增到 8,540；其中 2,783 帧为真实目标 `TRACKING`。
 - 平台框架角、平台陀螺角速度、LOS角速度和导引头姿态在全部采样中为零。
 
-结构化摘要保存在 `docs/flight-validation.json`。二进制 UDP 遥测的 100 Hz、独立帧时间戳和序号由网关回环集成测试验证；H.264 视频使用 NV12、High profile、1920×1080@25 Hz、默认2 Mbps和NVIDIA硬件编解码。02场景实测编码25.0 fps且无丢帧，生产接收器稳态25 fps，断线重连后继续保持25 fps。
+结构化摘要保存在 `docs/flight-validation.json`。二进制 TCP 状态上报遥测的 50 Hz（厂家确认）、独立帧时间戳和序号由网关回环集成测试验证；H.264 视频使用 NV12、High profile、1920×1080@25 Hz、默认2 Mbps和NVIDIA硬件编解码。02场景实测编码25.0 fps且无丢帧，生产接收器稳态25 fps，断线重连后继续保持25 fps。

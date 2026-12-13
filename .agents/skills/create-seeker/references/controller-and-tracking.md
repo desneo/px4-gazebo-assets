@@ -50,7 +50,7 @@
 
 ### 2.2 内部 JSON 遥测核心字段（两轴）
 
-插件按高频率（如 100 Hz）向 `<prefix>/telemetry` 发布 JSON，至少包含：
+插件按配置的状态上报频率（如 50 Hz，由 `controller/service/telemetry.json` 指定，独立于 100 Hz 伺服控制环）向 `<prefix>/telemetry` 发布 JSON，至少包含：
 - `sim_time`、`mount.quat_world`、`mount_dynamic`
 - `gimbal`: `yaw_deg`、`pitch_deg`、`yaw_rate_dps`、`pitch_rate_dps`（真实机械关节测量，不按协议提前限幅）
 - `camera`: `active`（单镜头固定 `"wide"`）、`width`、`height`

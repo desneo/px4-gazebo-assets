@@ -221,7 +221,7 @@ def write_strapdown_scaffold(
             "transport = tcp\n"
             "bind = 0.0.0.0\n"
             f"port = {control_port}\n"
-            "telemetry_hz = 100\n"
+            "telemetry_hz = 50\n"
         )
     else:
         network_block = (
@@ -230,7 +230,7 @@ def write_strapdown_scaffold(
             "udp_bind = 127.0.0.1\n"
             f"udp_port = {control_port}\n"
             "peer_timeout_s = 2.0\n"
-            "telemetry_hz = 100\n"
+            "telemetry_hz = 50\n"
         )
 
     params_ini = (

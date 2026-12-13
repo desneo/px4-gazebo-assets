@@ -1279,7 +1279,7 @@ class GCS:
                     if (self.args.snapshot and not self.snapshot_saved
                             and source is not None and frame is not None
                             and plugin_lens == self.active
-                            and self.video_rate >= 25 and self.tlm_rate >= 90):
+                            and self.video_rate >= 25 and self.tlm_rate >= 45):
                         Path(self.args.snapshot).parent.mkdir(parents=True, exist_ok=True)
                         cv2.imwrite(self.args.snapshot, display)
                         print(f"已保存上位机截图：{self.args.snapshot}", flush=True)
@@ -1340,8 +1340,8 @@ def run_selftest(args) -> int:
         if rate < args.selftest_min_rate:
             print(f"自检失败：遥测低于 {args.selftest_min_rate:.0f} Hz")
             ok = False
-        elif rate < 80.0:
-            print("提示：遥测低于 80 Hz（真实导引头约 38 Hz，仿真受渲染负载影响）")
+        elif rate < 45.0:
+            print("提示：遥测低于 45 Hz（额定状态上报频率 50 Hz，仿真受渲染负载影响）")
         if video_frames <= 0:
             print("自检失败：RTSP 视频没有解码帧")
             ok = False

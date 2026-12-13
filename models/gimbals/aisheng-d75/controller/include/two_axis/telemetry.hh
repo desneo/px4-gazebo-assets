@@ -17,7 +17,7 @@
 namespace two_axis
 {
 constexpr const char *kDefaultTelemetryConfig =
-  "model://two_axis_pod/controller/service/telemetry.json";
+  "model://aisheng-d75/controller/service/telemetry.json";
 
 inline bool ValidTelemetryHz(double _hz)
 {

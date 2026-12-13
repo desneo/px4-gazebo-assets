@@ -123,6 +123,8 @@ int main()
     Check(!ParseTelemetryConfig(text, hz, error) && !error.empty(), "无效JSON配置必须有明确错误");
     Check(hz == 17., "解析失败不得替换原有配置值");
   }
+  Check(ParseTelemetryConfig("{\"hz\":50}", hz, error) && hz == 50 && error.empty(),
+        "共享JSON配置50Hz");
   Check(ParseTelemetryConfig("{\"hz\":100}", hz, error) && hz == 100 && error.empty(),
         "共享JSON配置100Hz");
   Check(ParseTelemetryConfig("{\"hz\":29.97}", hz, error) && hz == 29.97,
@@ -140,10 +142,10 @@ int main()
   } cleanup{root};
   const auto path = root / "aisheng-d65/controller/service/telemetry.json";
   fs::create_directories(path.parent_path());
-  { std::ofstream file(path); file << "{\"hz\":100}"; }
-  Check(LoadTelemetryConfig(kDefaultTelemetryConfig, {"/nonexistent", root.string()}, hz, error) && hz == 100,
+  { std::ofstream file(path); file << "{\"hz\":50}"; }
+  Check(LoadTelemetryConfig(kDefaultTelemetryConfig, {"/nonexistent", root.string()}, hz, error) && hz == 50,
         "model资源按照搜索路径解析共享配置");
-  Check(LoadTelemetryConfig(path.string(), {}, hz, error) && hz == 100,
+  Check(LoadTelemetryConfig(path.string(), {}, hz, error) && hz == 50,
         "支持显式绝对配置路径");
   Check(!LoadTelemetryConfig("telemetry.json", {root.string()}, hz, error),
         "不接受依赖工作目录的相对配置");

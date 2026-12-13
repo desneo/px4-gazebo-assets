@@ -15,7 +15,7 @@ gz-transport 侧（与插件对接）：
 网络侧（面向地面站，见 models/gimbals/two_axis_pod/docs/control-protocol.md）：
 - UDP ``udp://<host>:8766``：一条数据报 = 一条 UTF-8 JSON；服务端按客户端地址登记并
   按插件产生的新样本逐份广播 ``telemetry``；指令经 ``seq`` 幂等去重后转插件。
-- RTSP ``rtsp://<host>:8555/two_axis_pod_<aircraft_id>``：H.264（复用 ``video.py``）
+- RTSP ``rtsp://<host>:8554/two_axis_pod_<aircraft_id>``：H.264（复用 ``video.py``）
 
 线程模型：``video_thread`` 只取最新帧投递；
 ``telemetry_thread`` 负责 UDP 遥测广播；主线程阻塞在 UDP 接收循环；gz-transport
@@ -947,7 +947,7 @@ def main():
     parser.add_argument("--udp-port", type=int, default=8766)
     parser.add_argument("--client-timeout", type=float, default=5.0,
                         help="客户端登记超时（秒，见 docs/control-protocol.md）")
-    parser.add_argument("--rtsp-port", type=int, default=8555)
+    parser.add_argument("--rtsp-port", type=int, default=8554)
     parser.add_argument("--rtp-port", type=int, default=None,
                         help="内部 RTP 端口；默认自动分配，显式指定时并行实例须不同")
     parser.add_argument("--mount", default="/two_axis_pod", help="RTSP 路径前缀，末尾自动追加 _飞机ID")

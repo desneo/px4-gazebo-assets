@@ -47,7 +47,7 @@ class WindowsGroundStationTests(unittest.TestCase):
         capture = SoftwareCapture()
         station = windows.WindowsGroundStation.__new__(windows.WindowsGroundStation)
         station.cfg = {
-            "gimbal_host": "127.0.0.1", "rtsp_port": 8555,
+            "gimbal_host": "127.0.0.1", "rtsp_port": 8554,
             "rtsp_mount": "/two_axis_pod", "aircraft_id": 1,
         }
         station.rtsp_transport = "tcp"
@@ -83,7 +83,7 @@ class WindowsGroundStationTests(unittest.TestCase):
         self.assertEqual(config["aircraft_id"], 1)
         self.assertEqual(
             common.rtsp_url(config),
-            "rtsp://192.168.1.56:8555/two_axis_pod_1")
+            "rtsp://192.168.1.56:8554/two_axis_pod_1")
         self.assertEqual(config["rtsp_transport"], "tcp")
 
     def test_publish_frame_updates_display_and_sequence_statistics(self):

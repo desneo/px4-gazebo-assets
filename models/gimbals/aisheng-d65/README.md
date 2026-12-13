@@ -50,7 +50,7 @@ los_mount = (-sin(pitch), -sin(yaw)cos(pitch), cos(yaw)cos(pitch))
 | 项目 | 默认值 |
 |---|---|
 | 控制/遥测 TCP 服务端 | `0.0.0.0:8001`（建连即流式推送 `100 Hz` 遥测） |
-| RTSP URL | `rtsp://127.0.0.1:8554/aisheng_d65`（广角/长焦共用，H.264） |
+| RTSP URL | `rtsp://127.0.0.1:8554/aisheng_d65_1`（广角/长焦共用，H.264；多机共享 8554 按 `/aisheng_d65_<id>` 区分） |
 | 内部 RTP | `127.0.0.1:7001` |
 | 硬件编解码约束 | 启动前校验 NVIDIA NVENC（`nvcudah264enc`/`nvautogpuh264enc`/`nvh264enc`）与 NVDEC（`nvh264dec`），不可用直接报错退出，严禁软件回退 |
 | 地面站 JSON 外发 | `[forward]` 默认 `127.0.0.1:9100`（37 字段，启动默认关闭） |

@@ -134,7 +134,7 @@
 
 - 控制器只订阅当前镜头图像，非活动镜头不接收、不反序列化；两个相机传感器仍按模型配置渲染。
 - 发送端：Gazebo RGB 图像 → `videoconvert n-threads=4` → `nvcudah264enc` 低延迟 CBR → 内部 RTP（`127.0.0.1:7001`）。
-- RTSP 服务：内部 RTP → `rtph264depay` → `rtph264pay` → 固定挂载 `/aisheng_d75`；广角/长焦共用 `rtsp://主机:8554/aisheng_d75`，切换镜头时 URL 不变，网关停止旧编码并启动新镜头编码。
+- RTSP 服务：内部 RTP → `rtph264depay` → `rtph264pay` → 单机默认挂载 `/aisheng_d75_1`（多机通过 `--stream /aisheng_d75_<id>:<rtp_port>` 共享 `8554` 端口，网关配合 `--external-rtsp`）；广角/长焦共用 `rtsp://主机:8554/aisheng_d75_<id>`，切换镜头时 URL 不变，网关停止旧编码并启动新镜头编码。
 - 接收端：`rtspsrc protocols=udp latency=0` → `rtph264depay` → `h264parse` → `nvh264dec` → `videoscale`（显示 960×540）→ `videoconvert n-threads=4` → BGR `appsink`。
 - 演示默认相机和编码均为 1920×1080@30；当前 WSL/RTX 4060 环境单路 1080p 实测编码/解码 29～30fps。
 - 产品文档写 UDP H.264/H.265 裸流；仿真使用 RTSP over RTP/UDP，未实现视频 SEI。两者差异在对接真实数据链时需要适配。

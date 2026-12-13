@@ -1,6 +1,6 @@
 # 两轴控制与遥测协议
 
-使用 UTF-8 JSON，UDP 默认 `8766`；视频为 `rtsp://<host>:8555/two_axis_pod_<aircraft_id>`。每条 UDP 指令包含单调递增的非负整数 `seq`，单条数据报不超过 8 KiB。网关保留会话去重、旧控制指令拒绝和插件执行回执，行为见[网关说明](../controller/service/README.md)。本协议不依赖随仓库提供的图形地面站；保持同一个 UDP socket 的第三方 station、机载计算机或调试 CLI 均可接入。
+使用 UTF-8 JSON，UDP 默认 `8766`；视频为 `rtsp://<host>:8554/two_axis_pod_<aircraft_id>`。每条 UDP 指令包含单调递增的非负整数 `seq`，单条数据报不超过 8 KiB。网关保留会话去重、旧控制指令拒绝和插件执行回执，行为见[网关说明](../controller/service/README.md)。本协议不依赖随仓库提供的图形地面站；保持同一个 UDP socket 的第三方 station、机载计算机或调试 CLI 均可接入。
 
 ## 传输、会话与兼容性
 
@@ -241,7 +241,7 @@ JSON 中发送数值而非二进制结构体；框中心按上述规则取整，
 
 发送频率跟随收到的 station 遥测包，默认约 50 Hz。发送线程使用有界队列和非阻塞 socket，过载或发送失败时丢弃对应包，不阻塞图像/控制，不重发积压旧状态；没有新遥测包就没有新副本。停止或退出地面站后停止发送。接收端无需登记或 ping；UDP 不保证到达。接收 IP/端口可直接单击编辑；发送中进入编辑会先暂停并清空待发队列，避免输入未完成的地址生效。修改完成后须点击“发送艾晟报文”才使用新地址并保存到 INI `[forward]`；Enter/Esc 不自动恢复发送，每次启动默认关闭发送。
 
-网关在 `hello` 和遥测中附加 `aircraft_id`（非负整数，默认 1）与 `video_rtsp_path`（例如 `/two_axis_pod_1`）。`hello.capabilities` 包含 `vision_mode`、`server_video_overlay`、`auto_lock` 和 `frame_exact_track`。同机多路共用 RTSP 8555，按路径末尾的飞机 ID 区分；ID 不改变机械角度语义，UDP 控制仍使用各机独立端口。详见[多机视频配置](../controller/service/README.md#多机共享-rtsp)。
+网关在 `hello` 和遥测中附加 `aircraft_id`（非负整数，默认 1）与 `video_rtsp_path`（例如 `/two_axis_pod_1`）。`hello.capabilities` 包含 `vision_mode`、`server_video_overlay`、`auto_lock` 和 `frame_exact_track`。同机多路共用 RTSP 8554，按路径末尾的飞机 ID 区分；ID 不改变机械角度语义，UDP 控制仍使用各机独立端口。详见[多机视频配置](../controller/service/README.md#多机共享-rtsp)。
 
 地面站按配置的 `aircraft_id` 核对当前网关 `hello.aircraft_id`，必须是相同的非负整数。尚未确认、缺失/非法 ID、ID 不符或连接超时时禁止所有控制（含停止、零速度、回零、跟踪和清故障），仅允许 ping、status、bye。身份不符时清除待重传控制，界面和日志显示期望 ID 与网关 ID；连接超时后仅收到 pong 或遥测不会恢复控制，须重新收到匹配 hello。GUI 与 `--selftest` 均使用相同校验，自检身份未确认时返回非零退出码。旧网关缺少 ID 时须升级网关，不能跳过校验。
 

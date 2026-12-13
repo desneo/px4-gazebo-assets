@@ -174,7 +174,7 @@ def write_d75_based_scaffold(
         "ip = 127.0.0.1\n"
         "port = 9000\n"
         "\n[video]\n"
-        f"rtsp_url = rtsp://127.0.0.1:{rtsp_port}/{model_name}\n"
+        f"rtsp_url = rtsp://127.0.0.1:{rtsp_port}/{model_name}_1\n"
         f"{session_block}"
     )
     (dest_dir / "ground_station/config.ini").write_text(gcs_ini, encoding="utf-8")
@@ -272,7 +272,7 @@ def write_strapdown_scaffold(
         "\n[video]\n"
         "rtsp_bind = 127.0.0.1\n"
         f"rtsp_port = {rtsp_port}\n"
-        f"rtsp_mount = /{model_name}\n"
+        f"rtsp_mount = /{model_name}_1\n"
         "codec = H264\n"
         "bitrate_kbps = 2000\n"
         "\n[viewer]\n"
@@ -298,7 +298,7 @@ def write_strapdown_scaffold(
         "ip = 127.0.0.1\n"
         "port = 9000\n"
         "\n[video]\n"
-        f"rtsp_url = rtsp://127.0.0.1:{rtsp_port}/{model_name}\n"
+        f"rtsp_url = rtsp://127.0.0.1:{rtsp_port}/{model_name}_1\n"
         f"width = {width_px}\n"
         f"height = {height_px}\n"
         "fps = 25\n"

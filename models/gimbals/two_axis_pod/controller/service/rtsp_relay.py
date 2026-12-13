@@ -198,6 +198,9 @@ def serve(port: int):
         elif op == 'remove':
             if current:
                 remove(path)
+                if not streams:
+                    # 最后一路注销后立即释放端口，支持跨机型/改参即时重启。
+                    GLib.idle_add(lambda: loop.quit())
         else:
             raise ValueError('未知操作')
         last_used = now
@@ -254,7 +257,7 @@ def serve(port: int):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='两轴吊舱共享 RTSP 中继（网关自动启动）')
-    parser.add_argument('--port', type=int, default=8555)
+    parser.add_argument('--port', type=int, default=8554)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('port 必须为 1～65535')

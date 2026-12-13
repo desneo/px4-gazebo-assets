@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from video import hardware
 from video.hardware import HardwareVideoError
-from video.rtsp_server import INGRESS_LAUNCH, LAUNCH
+from video.rtsp_server import INGRESS_LAUNCH, LAUNCH, parse_streams
 from video.receiver import receiver_pipeline
 from video.sender import DEFAULT_BITRATE_KBPS, FPS, HEIGHT, WIDTH, encoder_pipeline
 
@@ -61,13 +61,35 @@ class VideoTest(unittest.TestCase):
 
     def test_receiver_forces_nvidia_h264_decode(self):
         launch = receiver_pipeline(
-            "rtsp://127.0.0.1:8554/jielian_a2416a", "nvh264dec", 960, 540)
+            "rtsp://127.0.0.1:8554/jielian_a2416a_1", "nvh264dec", 960, 540)
         self.assertIn("protocols=tcp", launch)
         self.assertNotIn("drop-on-latency=true", launch)
         self.assertIn("rtph264depay ! h264parse ! nvh264dec", launch)
         self.assertIn("appsink name=sink emit-signals=true", launch)
         self.assertNotIn("avdec_h264", launch)
         self.assertNotIn("openh264dec", launch)
+
+    def test_parse_streams_supports_single_and_multi_aircraft_mounts(self):
+        self.assertEqual(
+            parse_streams([], "/jielian_a2416a_1", 7001),
+            [("/jielian_a2416a_1", 7001)],
+        )
+        self.assertEqual(
+            parse_streams(["/jielian_a2416a_1:7001", "/jielian_a2416a_2:7002"],
+                          "/jielian_a2416a_1", 7001),
+            [("/jielian_a2416a_1", 7001), ("/jielian_a2416a_2", 7002)],
+        )
+        for bad in (
+            ["jielian_a2416a_1:7001"],
+            ["/:7001"],
+            ["/jielian_a2416a_1"],
+            ["/jielian_a2416a_1:0"],
+            ["/jielian_a2416a_1:7001", "/jielian_a2416a_1:7002"],
+            ["/jielian_a2416a_1:7001", "/jielian_a2416a_2:7001"],
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    parse_streams(bad, "/jielian_a2416a_1", 7001)
 
 
 if __name__ == "__main__":

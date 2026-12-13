@@ -42,7 +42,7 @@ class IsolationTest(unittest.TestCase):
         config=load_config(ROOT/'parameters.ini')
         self.assertEqual(config['model']['name'],'zhongke_d80')
         self.assertEqual(config['network']['udp_port'],8870)
-        self.assertEqual(config['video']['rtsp_port'],8556)
+        self.assertEqual(config['video']['rtsp_port'],8554)
         self.assertEqual(config['video']['rtsp_mount'],'/zhongke_d80_1')
         model=ET.parse(ROOT/'model.sdf').getroot().find('model')
         self.assertEqual(model.attrib['name'],'zhongke_d80')

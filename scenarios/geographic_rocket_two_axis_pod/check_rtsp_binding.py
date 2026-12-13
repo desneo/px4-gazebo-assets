@@ -76,7 +76,7 @@ def main():
     parser.add_argument('--aircraft-id', type=int, required=True)
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--udp-port', type=int, default=8770)
-    parser.add_argument('--rtsp-port', type=int, default=8555)
+    parser.add_argument('--rtsp-port', type=int, default=8554)
     parser.add_argument('--duration', type=float, default=8.)
     parser.add_argument('--absent-id', type=int, help='明确约定未注册的ID，应返回404')
     parser.add_argument('--check-station-identity', action='store_true', help='验证最新地面站的匹配与误配ID控制门禁')

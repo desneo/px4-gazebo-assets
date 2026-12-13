@@ -52,7 +52,7 @@ bash scripts/stop_demo.sh --session demo
 | 模型实体 | `zhongke_d80` |
 | 控制/遥测 UDP | `127.0.0.1:8870`，收 16 字节、回 32 字节 |
 | 地面站本地UDP | `0.0.0.0:0`，0表示分配临时端口；同一socket发控制、收遥测，可在连接配置固定 |
-| RTSP | `rtsp://127.0.0.1:8556/zhongke_d80_1` |
+| RTSP | `rtsp://127.0.0.1:8554/zhongke_d80_1`（多机共享 8554 按 `/zhongke_d80_<aircraft_id>` 区分） |
 | 本机只读诊断 | `/zhongke_d80/diagnostics`，需使用会话清单中的 Gazebo 分区 |
 | 遥测目标频率 | 60 Hz，来源暂停或失效时不重播旧测量 |
 | JSON 默认目的地址 | `127.0.0.1:9100`，默认不发送 |

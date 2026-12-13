@@ -60,7 +60,7 @@ Linux 网关和地面站启动时都会自动检查并安装缺失的运行依�
 
 视频相机零位位于安装系 `(0.015,0,0.0797) m`，在镜框前缘外 0.1 mm，作为未知真实入瞳的仿真近似；近裁剪为 0.005 m。极限姿态允许罩壳真实进入画面边缘，实际可见视场应独立于机械无碰撞范围检查。
 
-视频网关支持多机共用 RTSP 8555，URL 为 `rtsp://<host>:8555/two_axis_pod_<aircraft_id>`。网关与地面站使用相同 `--aircraft-id`，默认 1；多路隔离、运行方式与测试见[网关说明](controller/service/README.md#多机共享-rtsp)。
+视频网关支持多机共用 RTSP 8554，URL 为 `rtsp://<host>:8554/two_axis_pod_<aircraft_id>`。网关与地面站使用相同 `--aircraft-id`，默认 1；多路隔离、运行方式与测试见[网关说明](controller/service/README.md#多机共享-rtsp)。
 
 姿态遥测统一使用 `controller/service/telemetry.json` 的 `hz`（默认 50 Hz，真实时间）；插件按单调真实时间调度并在新物理步生成，网关逐份转发新姿态。修改后重启仿真和网关，配置与时钟说明见[网关说明](controller/service/README.md)。
 

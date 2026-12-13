@@ -129,6 +129,21 @@ class MultiRtspTests(unittest.TestCase):
             request(self.port, dict(op='remove', mount='/two_axis_pod_3', token='old'))
         request(self.port, dict(op='remove', mount='/two_axis_pod_3', token='new'))
 
+    def test_removing_last_stream_releases_port_immediately(self):
+        request(self.port, dict(op='register', mount='/two_axis_pod_9', udp_port=40001, token='last'))
+        request(self.port, dict(op='remove', mount='/two_axis_pod_9', token='last'))
+        deadline = time.monotonic() + 3.0
+        released = False
+        while time.monotonic() < deadline:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                    probe.bind(('127.0.0.1', self.port))
+                    released = True
+                    break
+            except OSError:
+                time.sleep(0.05)
+        self.assertTrue(released, '最后一路流注销后共享 RTSP 中继未即时释放端口')
+
 
 class PathTests(unittest.TestCase):
     def test_suffix_and_station_match(self):
@@ -140,12 +155,12 @@ class PathTests(unittest.TestCase):
         for aircraft_id in (0, 1, 23):
             mount = aircraft_mount('/two_axis_pod', aircraft_id)
             self.assertEqual(mount, f'/two_axis_pod_{aircraft_id}')
-            url = namespace['rtsp_url'](dict(gimbal_host='127.0.0.1', rtsp_port=8555,
+            url = namespace['rtsp_url'](dict(gimbal_host='127.0.0.1', rtsp_port=8554,
                                              aircraft_id=aircraft_id))
-            self.assertEqual(url, f'rtsp://127.0.0.1:8555{mount}')
-        self.assertEqual(namespace['rtsp_url'](dict(gimbal_host='host', rtsp_port=8555,
+            self.assertEqual(url, f'rtsp://127.0.0.1:8554{mount}')
+        self.assertEqual(namespace['rtsp_url'](dict(gimbal_host='host', rtsp_port=8554,
                                                    rtsp_mount='/custom/', aircraft_id=3)),
-                         'rtsp://host:8555/custom_3')
+                         'rtsp://host:8554/custom_3')
         for bad in (-1, True, '1'):
             with self.assertRaises(ValueError):
                 aircraft_mount('/two_axis_pod', bad)

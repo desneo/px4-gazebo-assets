@@ -26,7 +26,7 @@ bash scenarios/geographic_rocket_two_axis_pod/run.sh --gui
 
 # 另一个终端打开吊舱地面站
 bash models/gimbals/two_axis_pod/ground_station/run.sh --no-manage-bridge \
-  --udp-port 8770 --rtsp-port 8555 --aircraft-id 1 --decoder nvdec
+  --udp-port 8770 --rtsp-port 8554 --aircraft-id 1 --decoder nvdec
 
 # 有限飞行检查：两次完整往返后自动降落并停止服务
 bash scenarios/geographic_rocket_two_axis_pod/run.sh --cycles 2 \
@@ -37,13 +37,13 @@ bash scenarios/geographic_rocket_two_axis_pod/stop.sh \
   "$PWD/runs/geographic_rocket_two_axis_pod"
 ```
 
-默认运行目录为 `runs/geographic_rocket_two_axis_pod/`，可用 `--run-dir` 设置。每次启动生成独立 Gazebo 分区、动态资产、PX4 `etc` 与新的 rootfs；不修改相邻 PX4 源码。实际分区保存在运行目录 `gz_partition.txt`。同一个运行目录有活跃进程时拒绝重复启动。PX4/MAVLink 端口不由 Gazebo 分区隔离，端口占用时拒绝启动。场景使用 UDP 8770、共享 RTSP 8555、自动分配的内部 RTP 端口，默认视频路径 `/two_axis_pod_1`；可用 `run.sh --aircraft-id ID` 修改视频与上报 ID，地面站配置相同 ID。此参数不修改 PX4 SYSID 或 MAVLink 端口，本场景仍为单载机飞行入口。
+默认运行目录为 `runs/geographic_rocket_two_axis_pod/`，可用 `--run-dir` 设置。每次启动生成独立 Gazebo 分区、动态资产、PX4 `etc` 与新的 rootfs；不修改相邻 PX4 源码。实际分区保存在运行目录 `gz_partition.txt`。同一个运行目录有活跃进程时拒绝重复启动。PX4/MAVLink 端口不由 Gazebo 分区隔离，端口占用时拒绝启动。场景使用 UDP 8770、共享 RTSP 8554、自动分配的内部 RTP 端口，默认视频路径 `/two_axis_pod_1`；可用 `run.sh --aircraft-id ID` 修改视频与上报 ID，地面站配置相同 ID。此参数不修改 PX4 SYSID 或 MAVLink 端口，本场景仍为单载机飞行入口。
 
 飞机起飞并达到巡航高度后，在吊舱地面站用两轴摇杆寻找空中棋盘靶标，再在实际视频中拖框选择它。观察来回航段及减速、反向时目标是否保持居中，并检查限制提示。只有一个客户端应操作吊舱；检查脚本自动初始化时，不要同时人工控制。
 
 ## 多机集成的地址与端口对应
 
-每架飞机绑定一个吊舱网关。集成时为每架飞机记录对应的飞机ID、吊舱UDP控制/遥测地址、完整RTSP URL及Gazebo话题。**同一主机上的吊舱网关分别使用不同UDP控制端口；RTSP可以共用8555端口，通过不同路径区分飞机。** 吊舱UDP端口用于云台指令、遥测和回执，PX4飞行控制使用独立的MAVLink连接。
+每架飞机绑定一个吊舱网关。集成时为每架飞机记录对应的飞机ID、吊舱UDP控制/遥测地址、完整RTSP URL及Gazebo话题。**同一主机上的吊舱网关分别使用不同UDP控制端口；RTSP共用8554端口，通过不同路径区分飞机。** 吊舱UDP端口用于云台指令、遥测和回执，PX4飞行控制使用独立的MAVLink连接。
 
 下表是同一主机上的两机接口配置示例，端口由启动配置显式分配；不是按飞机ID自动计算，也不表示当前场景已提供两机同时飞行入口。
 
@@ -52,9 +52,9 @@ bash scenarios/geographic_rocket_two_axis_pod/stop.sh \
 | 网关与地面站 `--aircraft-id` | `23` | `24` |
 | 吊舱UDP控制/遥测目标 | `127.0.0.1:8770` | `127.0.0.1:8771` |
 | 网关与地面站 `--udp-port` | `8770` | `8771` |
-| 共享 `--rtsp-port` | `8555` | `8555` |
+| 共享 `--rtsp-port` | `8554` | `8554` |
 | 网关与地面站 `--mount` 前缀 | `/two_axis_pod` | `/two_axis_pod` |
-| 完整RTSP URL | `rtsp://127.0.0.1:8555/two_axis_pod_23` | `rtsp://127.0.0.1:8555/two_axis_pod_24` |
+| 完整RTSP URL | `rtsp://127.0.0.1:8554/two_axis_pod_23` | `rtsp://127.0.0.1:8554/two_axis_pod_24` |
 | 网关 `--topic-prefix`，同一Gazebo分区内分别配置 | `/uav_23/pod` | `/uav_24/pod` |
 | 网关 `--image-topic`，须对应实际相机发布话题 | `/uav_23/pod/image` | `/uav_24/pod/image` |
 
@@ -65,11 +65,11 @@ RTSP路径由 `--mount` 前缀追加 `_飞机ID` 生成，传入 `/two_axis_pod`
 ```bash
 bash models/gimbals/two_axis_pod/ground_station/run.sh --no-manage-bridge \
   --udp-host 127.0.0.1 --udp-port 8770 --aircraft-id 23 \
-  --rtsp-port 8555 --mount /two_axis_pod --decoder nvdec
+  --rtsp-port 8554 --mount /two_axis_pod --decoder nvdec
 
 bash models/gimbals/two_axis_pod/ground_station/run.sh --no-manage-bridge \
   --udp-host 127.0.0.1 --udp-port 8771 --aircraft-id 24 \
-  --rtsp-port 8555 --mount /two_axis_pod --decoder nvdec
+  --rtsp-port 8554 --mount /two_axis_pod --decoder nvdec
 ```
 
 同一Gazebo分区内，每个吊舱的command、telemetry、command_result及图像话题分别对应自己的插件和相机；仅更改网关参数不会修改模型发布的话题。不同 `GZ_PARTITION` 可以隔离Gazebo话题，但不会隔离UDP、RTSP或MAVLink端口。内部RTP端口默认自动分配，显式配置 `--rtp-port` 时也需分别分配。共享RTSP中继的使用条件和网关双路启动示例见[基础组件网关说明](../../models/gimbals/two_axis_pod/controller/service/README.md#多机共享-rtsp)。
@@ -116,7 +116,7 @@ python3 scenarios/geographic_rocket_two_axis_pod/report_validation.py \
 
 ## 每机RTSP身份集成检查
 
-`check_tracking.py` 检查的是控制器与Gazebo原始图像。网关身份和RTSP拉流由 `check_rtsp_binding.py` 独立检查，不能仅凭跟踪通过推断视频路径绑定正确。以下检查示例使用非默认飞机ID23，对应 `rtsp://127.0.0.1:8555/two_axis_pod_23`；当前5.00 kg配置的绑定与视频结果需由对应运行记录确认。
+`check_tracking.py` 检查的是控制器与Gazebo原始图像。网关身份和RTSP拉流由 `check_rtsp_binding.py` 独立检查，不能仅凭跟踪通过推断视频路径绑定正确。以下检查示例使用非默认飞机ID23，对应 `rtsp://127.0.0.1:8554/two_axis_pod_23`；当前5.00 kg配置的绑定与视频结果需由对应运行记录确认。
 
 ```bash
 # 先启动有限往返飞行；下面两项检查在飞机运行期间另开终端执行

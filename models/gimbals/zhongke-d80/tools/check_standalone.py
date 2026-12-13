@@ -19,7 +19,7 @@ from scripts.session import load_session,process_matches
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rtsp-url',default='rtsp://127.0.0.1:8556/zhongke_d80_1')
+    parser.add_argument('--rtsp-url',default='rtsp://127.0.0.1:8554/zhongke_d80_1')
     parser.add_argument('--gui',action='store_true',help='在真实显示环境检查完整窗口')
     args=parser.parse_args()
     directory=ROOT/'runs'/('standalone_gui_check' if args.gui else 'standalone_check')

@@ -74,7 +74,7 @@ los_mount = (-sin(pitch), -sin(yaw)cos(pitch), cos(yaw)cos(pitch))
 | 项目 | 默认值 |
 |---|---|
 | 控制/遥测 TCP 服务端 | 网关监听 `0.0.0.0:8001`；地面站主动建连双向收发 |
-| RTSP URL | `rtsp://127.0.0.1:8554/aisheng_d75`（广角/长焦共用，H.264） |
+| RTSP URL | `rtsp://127.0.0.1:8554/aisheng_d75_1`（广角/长焦共用，H.264；多机共享 8554 按 `/aisheng_d75_<id>` 区分） |
 | 内部 RTP | `127.0.0.1:7001`（仅 RTSP 服务读取） |
 | 地面站 JSON 转发 | 点击“发送艾晟报文”后发往指定 IP/端口，默认 `127.0.0.1:9100` |
 | 地面站二进制转发 | 点击“发送二进制报文”后原样发送复检通过的 104 字节帧，默认 `127.0.0.1:9000` |
@@ -99,7 +99,7 @@ los_mount = (-sin(pitch), -sin(yaw)cos(pitch), cos(yaw)cos(pitch))
 
 自动锁定使用 Gazebo 插件发布的 `truth_candidates`（当前广角相机内已注册飞机投影中心），选择离画面中心最近的一架；点选锁定选择点击位置附近最近的候选。两种锁定都通过内部 `track` 框启动插件的 `sim_truth` 单目标跟踪，不使用 YOLO 或纹理跟踪。自动锁定在目标丢失后会重新选择当前最近中心飞机。
 
-RTSP 使用 H.264，传输层为 RTP over UDP；RTSP 服务固定挂载 `/aisheng_d75`，镜头切换时 URL 不变，内容切换到新镜头。接收端使用 `rtspsrc protocols=udp latency=0` 和 `nvh264dec`，面向局域网低延迟。完整帧表、命令参数和限制见[协议与接口](docs/protocol.md)。
+RTSP 使用 H.264，传输层为 RTP over UDP；单机默认挂载 `/aisheng_d75_1`，多机共享 8554 端口并按 `/aisheng_d75_<aircraft_id>` 区分，镜头切换时 URL 不变，内容切换到新镜头。接收端使用 `rtspsrc protocols=udp latency=0` 和 `nvh264dec`，面向局域网低延迟。完整帧表、命令参数和限制见[协议与接口](docs/protocol.md)。
 
 ## 运行
 
@@ -286,7 +286,7 @@ export GZ_PARTITION=<启动脚本打印的分区>
 - `tests/los25.world.sdf` 的目标运动插件以约 26.7°/s 峰值平滑移动目标；25°/s 验收 100/100 稳态 TRACK，内部 `target_los` 峰值 26.21°/s，标准帧 LOS 按协议限幅到 20.00°/s，最大失调角 0.18°。跟踪使用目标 LOS 角速度前馈，前馈限幅 ±30°/s。
 - 自动锁定跟踪中把目标移出视场，插件进入 LOST；目标移回后自动锁定重新选择并恢复 TRACK。
 - 上位机 10 Hz 心跳；停止心跳 2 s 后网关停止跟踪并保持角度，控制超时保护已回环验证。
-- 固定 RTSP URL `rtsp://127.0.0.1:8554/aisheng_d75` 可解码；镜头切换时 URL 不变，内容切换到广角/长焦。
+- 固定 RTSP URL `rtsp://127.0.0.1:8554/aisheng_d75_1` 可解码；镜头切换时 URL 不变，内容切换到广角/长焦。
 - 广角 1×/2×/4× 数字变焦已在上位机显示端验证，4× 画面为中心裁剪放大，`docs/zoom4.png` 为实际截图。
 - 长焦原生点选锁定已验证：`camera.active=tele`、`tracking.state=TRACK`、跟踪框约 90×70 px，目标居中，失调角约 0。
 - 框架最大转速 60°/s 已确认；yaw 正指令使机械角正向增加，pitch 负指令使机械角负向增加。`check_limits.py` 回环检查**框架角速度**峰值 60°/s，四个方向均未越过 yaw ±60°、pitch −80°～+30°。

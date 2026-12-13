@@ -97,7 +97,7 @@
 
 ## 5. 视频与地面站
 
-- 视频只提供 H.264/AVC，1920×1080@25 Hz，默认 2 Mbps；RTSP 地址为 `rtsp://127.0.0.1:8554/jielian_a2416a`。
+- 视频只提供 H.264/AVC，1920×1080@25 Hz，默认 2 Mbps；单机默认 RTSP 地址为 `rtsp://127.0.0.1:8554/jielian_a2416a_1`。
 - 编码输入使用 NV12，输出使用 High profile、byte-stream、无 B 帧、25 帧 GOP 的低延迟 CBR 流；RTP payload type 为 96，RTSP 使用 TCP 拉流。
 - 不实现视频 SEI 或 UDP 裸码流。
 - 编码和解码必须使用 NVIDIA NVENC/NVDEC；启动前检查可加载的 H.264 编码器和 `nvh264dec`，不提供软件回退。
@@ -120,7 +120,7 @@
 ### 6.1 PX4 02 场景集成
 
 - 场景使用 `--aircraft-model rocket_jielian_a2416a` 显式选择装配，仅允许 `sim_truth` 跟踪后端；逐机话题前缀为 `/uav_<id>/pod`。
-- 逐机控制/二进制遥测端口为 `8001 + id - 1`；原始二进制备用输出端口为 `9000 + id - 1`，JSON 安全默认端口为 `9100 + id - 1`；本机 RTP 端口为 `7001 + id - 1`，RTSP 端口为 `8554 + id - 1`，路径为 `/jielian_a2416a`。
+- 逐机控制/二进制遥测端口为 `8001 + id - 1`；原始二进制备用输出端口为 `9000 + id - 1`，JSON 安全默认端口为 `9100 + id - 1`；本机 RTP 端口为 `7001 + id - 1`，RTSP 共享端口 `8554`，路径为 `/jielian_a2416a_<id>`。
 - 每个实例生成运行期地面站 INI；JSON 不进入 PX4 SITL，原始二进制按钮只作为机载自动转发的备用测试入口。
 - 真值目标集合包含全部 A2416A 场景飞机以及实体 `xiaomotuo`、`xiaobianfu`。A2416A 组合飞机加入 02 场景雷达航迹，按小型飞机 3 km 标称距离处理。
 - `stop.sh` 清理场景启动的 A2416A 网关、RTSP、PX4、Gazebo 和辅助进程，不修改资产仓基础文件。

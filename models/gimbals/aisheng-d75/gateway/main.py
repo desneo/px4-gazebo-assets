@@ -102,13 +102,14 @@ class Gateway:
         self.video_lens = "wide"
         self.rtsp_process = None
         if args.video:
-            rtsp_command = [
-                sys.executable, "-m", "gateway.rtsp_server",
-                "--rtp-port", str(args.video_port),
-                "--rtsp-port", str(args.rtsp_port),
-                "--mount", args.rtsp_mount,
-            ]
-            self.rtsp_process = subprocess.Popen(rtsp_command, cwd=str(ROOT))
+            if not getattr(args, "external_rtsp", False):
+                rtsp_command = [
+                    sys.executable, "-m", "gateway.rtsp_server",
+                    "--rtp-port", str(args.video_port),
+                    "--rtsp-port", str(args.rtsp_port),
+                    "--mount", args.rtsp_mount,
+                ]
+                self.rtsp_process = subprocess.Popen(rtsp_command, cwd=str(ROOT))
             self._start_video("wide")
             print(f"RTSP 视频：rtsp://0.0.0.0:{args.rtsp_port}{args.rtsp_mount} "
                   f"（当前镜头：广角）", flush=True)
@@ -1000,7 +1001,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--video-port", type=int, default=7001,
                         help="内部单路 RTP 端口（供 RTSP 服务读取）")
     parser.add_argument("--rtsp-port", type=int, default=8554)
-    parser.add_argument("--rtsp-mount", default="/aisheng_d75")
+    parser.add_argument("--rtsp-mount", default="/aisheng_d75_1")
+    parser.add_argument("--external-rtsp", action="store_true",
+                        help="由外部共享 RTSP 服务监听端口，网关仅推本地 RTP")
     parser.add_argument("--video-width", type=int, default=1920,
                         help="编码宽度；需与相机输出一致")
     parser.add_argument("--video-height", type=int, default=1080,

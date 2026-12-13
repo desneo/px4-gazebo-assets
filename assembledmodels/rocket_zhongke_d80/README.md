@@ -43,7 +43,7 @@ python3 tools/generate_dynamic_model.py \
   --world geo_32_217857_119_105878 \
   --target-name xiaomotuo --target-name xiaobianfu \
   --udp-bind 0.0.0.0 --udp-port 8880 \
-  --rtsp-bind 0.0.0.0 --rtsp-port 8566 --rtsp-mount /zhongke_d80_1 \
+  --rtsp-bind 0.0.0.0 --rtsp-port 8554 --rtsp-mount /zhongke_d80_1 \
   --topic-prefix /uav_1/pod
 ```
 
@@ -101,13 +101,13 @@ bash /home/aeroarx/zsh/PX4-Autopilot/scenarios/02_rocket_two_axis_pod/start.sh \
   --aircraft-model rocket_zhongke_d80 --gui
 ```
 
-场景共用 `/tmp/px4-scenarios/02_rocket_two_axis_pod` 和分区 `px4_scenario_02_rocket_two_axis_pod`。首机 UDP 为 8880、RTSP 为 8566，第二机分别为 8881、8567；每机视频路径为 `/zhongke_d80_<id>`。启动器打印各机的完整地面站命令，首机示例：
+场景共用 `/tmp/px4-scenarios/02_rocket_two_axis_pod` 和分区 `px4_scenario_02_rocket_two_axis_pod`。首机 UDP 为 8880、第二机为 8881，各机共享 RTSP 端口 8554，通过视频路径 `/zhongke_d80_<id>` 区分。启动器打印各机的完整地面站命令，首机示例：
 
 ```bash
 /home/aeroarx/zsh/px4-gazebo-assets/models/gimbals/.venv-zhongke-d80/bin/python \
   /home/aeroarx/zsh/px4-gazebo-assets/models/gimbals/zhongke-d80/ground_station/ground_station.py \
   --udp-host 127.0.0.1 --udp-port 8880 \
-  --rtsp-url rtsp://127.0.0.1:8566/zhongke_d80_1 --window-title '中科D80 飞机1'
+  --rtsp-url rtsp://127.0.0.1:8554/zhongke_d80_1 --window-title '中科D80 飞机1'
 ```
 
 场景不自动启动地面站。停止场景统一使用无参数命令：

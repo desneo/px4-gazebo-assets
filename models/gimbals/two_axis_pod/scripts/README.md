@@ -27,7 +27,7 @@ bash models/gimbals/two_axis_pod/ground_station/run.sh
 
 插件及地面站遥测频率由 `controller/service/telemetry.json` 的 `hz` 统一配置，默认 50 Hz（真实时间）；修改后重启仿真和网关。网关只转发新姿态，暂停仿真时不重复上报。
 
-默认 UDP 8766、共享 RTSP 8555 `/two_axis_pod_1`，内部 RTP 默认自动分配，运行日志和 PID 存于 `runs/two_axis_pod/`。`GIMBAL_RUNDIR` 可改写运行目录；并行实例使用独立运行目录、UDP 控制端口和飞机 ID。同一 Gazebo 世界需要独立模型名、插件话题前缀和图像话题；不同仿真可使用独立 `GZ_PARTITION`。`env.sh` 设置仓库资源路径与两轴 `controller/build/lib` 插件路径。自定义世界作为仿真脚本首参，并相应设置网关 `--world`、`--gimbal-model`；相机参数为 `--camera-link`、`--camera-sensor`。
+默认 UDP 8766、共享 RTSP 8554 `/two_axis_pod_1`，内部 RTP 默认自动分配，运行日志和 PID 存于 `runs/two_axis_pod/`。`GIMBAL_RUNDIR` 可改写运行目录；并行实例使用独立运行目录、UDP 控制端口和飞机 ID。同一 Gazebo 世界需要独立模型名、插件话题前缀和图像话题；不同仿真可使用独立 `GZ_PARTITION`。`env.sh` 设置仓库资源路径与两轴 `controller/build/lib` 插件路径。自定义世界作为仿真脚本首参，并相应设置网关 `--world`、`--gimbal-model`；相机参数为 `--camera-link`、`--camera-sensor`。
 
 ```bash
 bash models/gimbals/two_axis_pod/scripts/stop_bridge.sh

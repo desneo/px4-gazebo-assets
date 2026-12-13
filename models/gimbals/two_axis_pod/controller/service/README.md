@@ -2,7 +2,7 @@
 
 `gimbal_bridge.py` 将 `/two_axis_pod/command`、`telemetry`、`command_result` 三个 Gazebo StringMsg 话题桥接为 UDP 控制与遥测，并提供 RTSP 视频。网关使用单类 YOLO11 ONNX 检测飞机、ByteTrack 风格多目标跟踪和服务端红框/编号叠加；选定目标交给 C++ 插件配置的单目标后端与机械控制执行。
 
-默认世界为 `two_axis_pod_demo`，模型为 `two_axis_pod`，图像来自 `camera_link/camera`。默认 UDP 8766、共享 RTSP 8555 `/two_axis_pod_1`；内部 RTP 端口自动分配。插件和已登记地面站的遥测频率共用本目录 `telemetry.json` 的 `hz`，默认 50 Hz。使用入口见[启动说明](../../scripts/README.md)。
+默认世界为 `two_axis_pod_demo`，模型为 `two_axis_pod`，图像来自 `camera_link/camera`。默认 UDP 8766、共享 RTSP 8554 `/two_axis_pod_1`；内部 RTP 端口自动分配。插件和已登记地面站的遥测频率共用本目录 `telemetry.json` 的 `hz`，默认 50 Hz。使用入口见[启动说明](../../scripts/README.md)。
 
 `telemetry.json` 内容为 `{"hz": 50}`，`hz` 必须为 (0, 1000] 的有限数值。插件按单调真实时间（`steady_clock`）调度新姿态，在新的物理更新步采样，网关逐份转发新样本，不按独立定时器重复发送旧姿态。暂停仿真或插件断流时，周期遥测停止，UDP ping 和命令回执仍正常处理；显式 `status` 请求仍可读取最新快照。只要物理更新的真实时间频率足够，仿真慢于或快于实时都以配置 `hz` 为目标。每个物理步最多发布一份；物理更新不足时实际频率下降并限频告警，不补发重复样本。网络、线程调度和 UDP 丢包仍可能影响接收端的实测速率。姿态 `ts_mono` 及图像相关时间戳继续使用原来的仿真/帧时间语义，不能用它们计算真实时间发送 Hz。
 
@@ -28,11 +28,11 @@
 
 ## 多机共享 RTSP
 
-飞机 ID 由网关参数 `--aircraft-id` 配置，为非负整数，默认 1；与实际载机 ID 保持一致，不从 Gazebo 模型名推断。默认 URL 为 `rtsp://<host>:8555/two_axis_pod_<aircraft_id>`，例如 `/two_axis_pod_1`、`/two_axis_pod_2`。`--mount` 配置路径前缀，末尾始终追加 `_飞机ID`；地面站使用相同的 `--aircraft-id` 与 `--mount`。
+飞机 ID 由网关参数 `--aircraft-id` 配置，为非负整数，默认 1；与实际载机 ID 保持一致，不从 Gazebo 模型名推断。默认 URL 为 `rtsp://<host>:8554/two_axis_pod_<aircraft_id>`，例如 `/two_axis_pod_1`、`/two_axis_pod_2`。`--mount` 配置路径前缀，末尾始终追加 `_飞机ID`；地面站使用相同的 `--aircraft-id` 与 `--mount`。
 
 同一主机、同一系统用户和同一 RTSP 端口的网关自动共用 `rtsp_relay.py` 中继进程。每路独立编码、独立内部 RTP 端口；无需手工启动中继。内部端口默认自动分配，显式 `--rtp-port` 时必须唯一。重复路径或内部 RTP 端口注册被拒绝，不覆盖已有视频；视频初始化失败的网关退出，错误写入日志，修正配置后重启该网关。
 
-中继使用用户私有的临时目录 `two-axis-rtsp-<UID>/` 保存每端口的 `.sock`、`.lock`、`.log`，本地注册不对网络开放。RTSP 对外监听所配置端口；该端口被其他服务占用时启动失败。正常停止网关立即撤销本路，其他路继续工作；异常退出后 10 秒租约过期清理。所有路退出后中继空闲约 30 秒自动退出，不属于单个网关的进程组。中继重启后存活网关自动尝试重新注册；已有播放器断线时需重新连接。
+中继使用用户私有的临时目录 `two-axis-rtsp-<UID>/` 保存每端口的 `.sock`、`.lock`、`.log`，本地注册不对网络开放。RTSP 对外监听所配置端口；该端口被其他服务占用时启动失败。正常停止网关立即撤销本路，其他路继续工作；最后一路正常注销后中继立即退出释放端口，异常退出后 10 秒租约过期清理，无注册空闲约 30 秒自动退出，不属于单个网关的进程组。中继重启后存活网关自动尝试重新注册；已有播放器断线时需重新连接。
 
 每路网关的 `hello` 和 station 遥测包含 `aircraft_id`、`video_rtsp_path`，表示当前网关 ID 与完整视频路径。控制协议版本为 8。地面站核对 `hello.aircraft_id` 与所选 ID，未确认、缺失/非法 ID 或不一致时禁止控制并清除待重传指令；断线后须重新通过 hello 核验。UDP 控制端口、插件话题与图像话题必须分别隔离；飞机 ID 只区分视频路径和上报身份，不自动配置 PX4 SYSID 或 Gazebo 话题。
 
@@ -46,6 +46,6 @@ GIMBAL_RUNDIR="$PWD/runs/pod_2" bash models/gimbals/two_axis_pod/scripts/run_bri
 bash models/gimbals/two_axis_pod/ground_station/run.sh --aircraft-id 2 --udp-port 8767 --decoder nvdec
 ```
 
-两路视频共用 8555，分别为 `rtsp://127.0.0.1:8555/two_axis_pod_1` 与 `rtsp://127.0.0.1:8555/two_axis_pod_2`。先运行 `bash models/gimbals/two_axis_pod/scripts/run_bridge.sh --prepare-only` 自动配置环境，再用 `.venv-linux/bin/python models/gimbals/two_axis_pod/controller/service/tests/test_rtsp_multi.py` 测试。该测试需要 GstRtspServer、NVENC 与 NVDEC，验证双进程同端口拉流、颜色隔离、重复路径拒绝、独立停止、租约过期和中继重启恢复。
+两路视频共用 8554，分别为 `rtsp://127.0.0.1:8554/two_axis_pod_1` 与 `rtsp://127.0.0.1:8554/two_axis_pod_2`。先运行 `bash models/gimbals/two_axis_pod/scripts/run_bridge.sh --prepare-only` 自动配置环境，再用 `.venv-linux/bin/python models/gimbals/two_axis_pod/controller/service/tests/test_rtsp_multi.py` 测试。该测试需要 GstRtspServer、NVENC 与 NVDEC，验证双进程同端口拉流、颜色隔离、重复路径拒绝、独立停止、最后一路注销即时释放端口、租约过期和中继重启恢复。
 
 运行依赖：Python 3、Gazebo Harmonic 的 gz-transport13 / gz-msgs10 Python 绑定、NumPy、带 DNN 的 OpenCV、PyGObject、GStreamer、GstRtspServer、NVIDIA 驱动与 `nvcudah264enc`。`run_bridge.sh` 默认使用仓库根目录 `.venv-linux`，检测到缺失时自动创建并安装依赖；启动前实际加载 ONNX 并确认 NVENC。也可用 `GIMBAL_PYTHON` 指定已配置的等价解释器。`gz_source.py` 只管理节点和仿真时钟映射。

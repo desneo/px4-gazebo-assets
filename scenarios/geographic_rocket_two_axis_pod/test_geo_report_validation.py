@@ -107,7 +107,7 @@ class ReportAuthenticityTest(unittest.TestCase):
             self.binding_rows.extend([dict(kind='video', wall=121.+index, seq=index),
                 dict(kind='telemetry', wall=121.+index, payload=dict(payload, frame_table=[[index, 0.]]))])
         self.binding = dict(result='passed', source_fingerprints_current=True,
-            aircraft_id=23, expected_path='/two_axis_pod_23', rtsp_url='rtsp://127.0.0.1:8555/two_axis_pod_23',
+            aircraft_id=23, expected_path='/two_axis_pod_23', rtsp_url='rtsp://127.0.0.1:8554/two_axis_pod_23',
             source_sha256={'scenarios/geographic_rocket_two_axis_pod/check_rtsp_binding.py': report.sha(HERE / 'check_rtsp_binding.py')},
             frames=20, hello_count=1, telemetry_count=20, decoded_frames=20, unique_video_sequences=20,
             decoded_ratio=1., matched_frame_table_sequences=20, frame_table_match_ratio=1., clock_domains=['test-clock'])

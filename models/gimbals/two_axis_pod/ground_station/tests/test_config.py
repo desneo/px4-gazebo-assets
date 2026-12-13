@@ -21,7 +21,7 @@ class StationConfigTests(unittest.TestCase):
         self.assertEqual(config["aircraft_id"], 1)
         self.assertEqual(
             ground_station.rtsp_url(config),
-            "rtsp://192.168.1.56:8555/two_axis_pod_1")
+            "rtsp://192.168.1.56:8554/two_axis_pod_1")
         self.assertEqual(config["display_scale"], 0.5)
         self.assertIs(type(config["display_scale"]), float)
         self.assertIs(config["reconnect"], True)

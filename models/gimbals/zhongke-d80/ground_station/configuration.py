@@ -13,7 +13,7 @@ from common.config import load_config
 ROOT=Path(__file__).resolve().parents[1]
 DEFAULT_STATION_CONFIG=Path(__file__).with_name('config.ini')
 DEFAULT_CONNECTION=dict(udp_host='127.0.0.1',udp_port='8870',local_bind='0.0.0.0',
-    local_port='0',rtsp_url='rtsp://127.0.0.1:8556/zhongke_d80_1',parameters_file='../parameters.ini')
+    local_port='0',rtsp_url='rtsp://127.0.0.1:8554/zhongke_d80_1',parameters_file='../parameters.ini')
 
 
 def _ip(value,label):

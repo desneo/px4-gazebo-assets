@@ -303,7 +303,7 @@
       <stop_margin_deg>0.2</stop_margin_deg>
       <manual_timeout_s>0.5</manual_timeout_s>
       <discovery_range_m>300.0</discovery_range_m>
-      <config_hash>5aad5d46c82ac53651225b269904ed132d05b9407bd9ab6a5012056a7efbf5f3</config_hash>
+      <config_hash>7539d6961dc34cf186fb15dc62d0948d19a6f373451ed47e104f18c79b577c4b</config_hash>
       <model_name>zhongke_d80</model_name>
       <occlusion_timeout_s>2.5</occlusion_timeout_s>
       <yaw_min_deg>-90.0</yaw_min_deg>

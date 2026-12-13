@@ -97,7 +97,7 @@ SDF `lens/intrinsics`、CameraInfo和真实位置投影共用派生 `fx/fy/cx/cy
 | `network.manual_timeout_s` | 0.5 | s，正；当前非零 MANUAL 速度超时，空指令不刷新 |
 | `network.telemetry_max_age_s` | 1 | s，正；有效接收和转发队列的新鲜性上限 |
 | `video.rtsp_bind` | 127.0.0.1 | IP 字面量；本组件 RTSP 监听地址 |
-| `video.rtsp_port` | 8556 | 整数 1～65535；独立 RTSP 端口 |
+| `video.rtsp_port` | 8554 | 整数 1～65535；共享 RTSP 端口 |
 | `video.rtsp_mount` | /zhongke_d80_1 | 非空合法路径；显式指定单路视频路径 |
 | `video.bitrate_kbps` | 8000 | kb/s，正整数；NVENC 编码码率 |
 | `viewer.near_clip_m` | 0.005 | m，正；Gazebo 浏览相机近裁剪，不改变视频镜头 |
@@ -119,7 +119,7 @@ SDF `lens/intrinsics`、CameraInfo和真实位置投影共用派生 `fx/fy/cx/cy
 | `connection.udp_port` | 8870 | 整数1～65535；设备控制/遥测共用UDP端口 |
 | `connection.local_bind` | 0.0.0.0 | 地面站本地绑定IP；须与远端地址族一致 |
 | `connection.local_port` | 0 | 整数0～65535；0自动分配，其余固定本地收发端口；启动输出实际端点 |
-| `connection.rtsp_url` | rtsp://127.0.0.1:8556/zhongke_d80_1 | 已运行视频服务的完整RTSP地址 |
+| `connection.rtsp_url` | rtsp://127.0.0.1:8554/zhongke_d80_1 | 已运行视频服务的完整RTSP地址 |
 | `connection.parameters_file` | ../parameters.ini | 性能INI路径；不另存机械/光学参数，显式会话或 `--config` 可选择性能源 |
 | `video.display_scale` | 0.5 | 无量纲，0.05～2.0；显示缩放，不改变原图像素 |
 | `video.decoder` | nvdec | 当前只支持 NVIDIA 硬解 |

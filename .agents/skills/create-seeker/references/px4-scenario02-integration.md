@@ -17,7 +17,7 @@
    - 进程冲突探测追加 `pgrep -f '[<首字母>]<rest>/gateway/(main|video_worker|rtsp_server)[.]py'`（按组件实际入口脚本路径）；
    - `case "$AIRCRAFT_MODEL"` 新增独立分支：`MODEL_DIR="assembledmodels/rocket_<model_name>"`、`CONTROLLER_DIR="${ASSETS_ROOT}/models/gimbals/<dir-name>/controller"`、独立 `BRIDGE_KIND=<model_name>`、`PX4_UDP_BRIDGE`（如 `aisheng_udp_bridge`）、`CONTROL_PORT_BASE=8001`、自动选用 `.venv-linux/bin/python`；
    - `required` 必检文件加入新组件的 `gateway/main.py`、`ground_station/main.py`、`common/protocol.py`、`common/hardware.py`；
-   - 构建提示、端口探测（`PY_PORTS`：UDP `9000+i` / `7001+i`、TCP `8001+i` / `8554+i`）、`rtsp_url`（`rtsp://${ADVERTISE_HOST}:${rtsp_port}/<model_name>`）、`bridge_command`、`ground_station` 提示命令与就绪日志标记逐项对齐；
+   - 构建提示、端口探测（`PY_PORTS`：UDP `9000+i` / `7001+i`、TCP `8001+i` 及单个共享 TCP `8554`）、共享 `rtsp_server.py --rtsp-port "$RTSP_PORT" --stream /<model_name>_<id>:<7001+i>`、`rtsp_url`（`rtsp://${ADVERTISE_HOST}:${RTSP_PORT}/<model_name>_<id>`）、网关 `--external-rtsp` / `--rtsp-mount /<model_name>_<id>`、`ground_station` 提示命令与就绪日志标记逐项对齐；
    - PX4 airframe 文件来自资产仓动态生成器产出的 `px4/<airframe_id>_gz_rocket_<model_name>`，无需在 `PX4-Autopilot/ROMFS/` 下重复维护。
 3. **`scenarios/02_rocket_two_axis_pod/stop.sh`**
    - 在全局 `pgrep` 清理列表中追加新组件网关/视频进程匹配项。
@@ -34,7 +34,7 @@
    - `MODELS` 新增映射：`'rocket_<model_name>': ('<dir-name>', 'controller', 'gz-<dir-name>-controller', '<px4_udp_bridge>', 8001)`；注意第 3 项 CMake target 名须与组件 `CMakeLists.txt` 中 `add_library(...)` 完全一致；
    - 若控制链路为 TCP，加入 `TCP_CONTROL_MODELS`；
    - `business_python()` 将新机型纳入 `.venv-linux/bin/python` 选择分支；
-   - `write_interfaces()` 与 `start_services()` 新增独立分支（独立 `/<model_name>` RTSP 挂载、组件网关/地面站路径、`watch_child_module` 监控与 `markers` 就绪日志）。
+   - `write_interfaces()` 与 `start_services()` 新增独立分支（共享 TCP `8554` + `/<model_name>_<id>` RTSP 挂载、共享 `rtsp_server.py --stream` 与网关 `--external-rtsp`、组件网关/地面站路径、`watch_child_module` 监控与 `markers` 就绪日志）。
 
 ---
 
@@ -47,7 +47,7 @@
   - **坑点 1（索引稳定）**：新机型必须追加到 `MODELS` 元组**末尾**，保留 `LEGACY_MODELS = MODELS[:4]`，避免破坏既有 `MODELS[0..3]` 索引引用；
   - **坑点 2（基线快照对照）**：`test_default_start_matches_pinned_legacy_script_for_all_four_models` 与 `test_default_stop_matches_legacy_with_and_without_processes` 会将当前脚本与固定历史基线比对；新增独立 `pgrep` 检测项时，需在基线预期中补入对应 `pgrep` 条目并保留注释；
   - **坑点 3（SDF 插件 `filename`）**：SDF 中 `<plugin filename="gz-<dir-name>-controller">` 使用库名主干（无 `lib` 前缀和 `.so` 后缀），离线世界测试断言须与之匹配；
-  - 补充独立的多机启动隔离测试（断言网关/地面站/CMake 路径零引用其他型号、RTSP 为 `/<model_name>`、端口与 `interfaces.tsv` 准确）和真实资产离线世界生成测试（验证插件名与关节机械限位）；
+  - 补充独立的多机启动隔离测试（断言网关/地面站/CMake 路径零引用其他型号、共享 `8554` 端口且路径为 `/<model_name>_<id>`、端口与 `interfaces.tsv` 准确）和真实资产离线世界生成测试（验证插件名与关节机械限位）；
 - `scenarios/02_rocket_two_axis_pod/test_flight_vibration_scene.py`：`MODELS` 加入新机型；
 - `scenarios/02_rocket_two_axis_pod/test_radar_manager.py`、`test_radar_integration.py`：`FRIENDLY_MODELS` 加入新机型；
 - `scenarios/02_rocket_two_axis_pod/gui/TargetControl_test.cc`：`FollowsConfiguredAircraft_data()` 增加新机型前缀行；
@@ -95,7 +95,7 @@ python3 scenarios/02_rocket_two_axis_pod/test_radar_integration.py \
    ```
 2. **闭环接口、视频、限幅与 PX4 入控验证**：
    - 运行 `../px4-gazebo-assets/.venv-linux/bin/python scenarios/02_rocket_two_axis_pod/test_gimbal_interfaces.py -n 1`；
-   - 运行 `bash ../px4-gazebo-assets/models/gimbals/<dir-name>/ground_station/run.sh --host 127.0.0.1 --control-port 8001 --rtsp-url rtsp://127.0.0.1:8554/<model_name> --selftest 5`；
+   - 运行 `bash ../px4-gazebo-assets/models/gimbals/<dir-name>/ground_station/run.sh --host 127.0.0.1 --control-port 8001 --rtsp-url rtsp://127.0.0.1:8554/<model_name>_1 --selftest 5`；
    - 通过 TCP `8001` 实测四端机械限位与归中（两轴），并转发 104B 原始帧至 PX4 UDP `9000`，用 `px4-aisheng_udp_bridge --instance 0 status` 和 `px4-listener --instance 0 dyt_aisheng_telemetry -n 1` 核验零解析错误与实时 uORB 发布；
    - **远端抢占排查**：若自检或限幅测试中出现 `BrokenPipeError` 或状态异常，第一时间检查 `/tmp/px4-scenarios/02_rocket_two_axis_pod/logs/bridge_1.log` 是否有非本机 IP 持续重连抢占单客户端 TCP 端口，并明确提示用户停止远端客户端。
 3. **停止并确认零残留**：

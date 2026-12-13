@@ -27,7 +27,7 @@
    - 若协议支持图像增强（如 `0x6F/0xF6`），可在视频帧 Y 通道执行 CLAHE（`clipLimit=2.0`, 网格 `8×8`）。
 3. **两套已验证视频进程形态**：
    - **两轴视频管线（参考 `aisheng-d75/gateway/{video_worker,video_tx,rtsp_server,video_overlay}.py`）**：
-     - 编码进程独立子进程（`video_worker.py`）推送本地 RTP（如 `127.0.0.1:7001`）→ `rtsp_server.py` 挂载固定 URL `rtsp://0.0.0.0:8554/<mount>`；
+     - 编码进程独立子进程（`video_worker.py`）推送本地 RTP（如 `127.0.0.1:7001`）→ `rtsp_server.py` 挂载固定 URL `rtsp://0.0.0.0:8554/<mount>_<id>`（单机默认 `_1`；多机场景单起 `rtsp_server.py --stream /<mount>_<id>:<rtp_port>` 共享 `8554`，网关加 `--external-rtsp`）；
      - **双镜头**：切换镜头时停止旧镜头 `video_worker` 并启动新镜头 `video_worker`，保持同一 RTSP URL 不变；
      - **单镜头**：仅启动唯一主 `camera` 对应的 `video_worker`，无需双进程切换。
    - **捷联视频管线（参考 `jielian-A2416A/video/{sender,rtsp_server,overlay,receiver,worker}.py`）**：

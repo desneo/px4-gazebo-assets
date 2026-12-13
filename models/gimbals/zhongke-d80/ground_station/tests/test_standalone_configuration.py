@@ -104,13 +104,13 @@ class StandaloneConfigurationTest(unittest.TestCase):
             udp_host='127.0.0.3',udp_port=9990,rtsp_url='rtsp://127.0.0.3:9557/session')
         args=parse_arguments(['--station-config',str(self.station),'--session','explicit',
             '--udp-host','127.0.0.4','--udp-port','8881',
-            '--rtsp-url','rtsp://127.0.0.4:8567/zhongke_d80_2','--window-title','中科 2'])
+            '--rtsp-url','rtsp://127.0.0.4:8554/zhongke_d80_2','--window-title','中科 2'])
         with patch('scripts.session.load_session',return_value=manifest):
             cfg,prefs,_=resolve_configuration(args)
         self.assertEqual(prefs['udp_host'],'127.0.0.4')
         self.assertEqual(prefs['udp_port'],8881)
         self.assertEqual(prefs['window_title'],'中科 2')
-        self.assertEqual(cfg['_rtsp_url'],'rtsp://127.0.0.4:8567/zhongke_d80_2')
+        self.assertEqual(cfg['_rtsp_url'],'rtsp://127.0.0.4:8554/zhongke_d80_2')
         self.assertTrue(args.save_preferences)
         for flag,value in (('--udp-host','invalid'),('--udp-port','0'),
                 ('--rtsp-url','http://127.0.0.1/video'),('--window-title',' ')):
@@ -121,7 +121,7 @@ class StandaloneConfigurationTest(unittest.TestCase):
         default=ROOT/'ground_station/config.ini'
         before=default.read_bytes()
         args=parse_arguments(['--udp-port','8880','--rtsp-url',
-            'rtsp://127.0.0.1:8566/zhongke_d80_1','--window-title','中科 1'])
+            'rtsp://127.0.0.1:8554/zhongke_d80_1','--window-title','中科 1'])
         with patch('scripts.session.load_session',side_effect=AssertionError('禁止读取会话')):
             _,prefs,session=resolve_configuration(args)
         self.assertEqual(prefs['udp_port'],8880)
@@ -143,7 +143,7 @@ class StandaloneConfigurationTest(unittest.TestCase):
              patch.object(station_module.faulthandler,'enable') as faults, \
              patch.object(station_module.signal,'signal'):
             self.assertEqual(station_module.main(['--udp-port','8880',
-                '--rtsp-url','rtsp://127.0.0.1:8566/zhongke_d80_1']),0)
+                '--rtsp-url','rtsp://127.0.0.1:8554/zhongke_d80_1']),0)
         station.return_value.run.assert_called_once_with()
         faults.assert_called_once()
         self.assertFalse(station.call_args.args[2].save_preferences)

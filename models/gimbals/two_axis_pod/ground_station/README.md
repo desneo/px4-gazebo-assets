@@ -6,7 +6,7 @@
 bash models/gimbals/two_axis_pod/ground_station/run.sh
 ```
 
-仓库默认 Linux 配置连接 1 号机：UDP 控制/遥测为 `192.168.1.56:8770`，RTSP 为 `rtsp://192.168.1.56:8555/two_axis_pod_1`。修改 `config.ini` 可切换到其他飞机或网关地址。
+仓库默认 Linux 配置连接 1 号机：UDP 控制/遥测为 `192.168.1.56:8770`，RTSP 为 `rtsp://192.168.1.56:8554/two_axis_pod_1`。修改 `config.ini` 可切换到其他飞机或网关地址。
 
 Linux `config.ini` 的 `[bridge] manage=true` 时，`run.sh` 会检查并管理本机同仓库、同 UDP 端口和飞机 ID 的网关。已有网关的 Python 缺少 DNN 等依赖时，先自动配置 `.venv-linux` 并实际加载 ONNX、校验 NVENC，再用原参数、工作目录和 Gazebo 分区恢复网关；存在其他启动器监管时会要求先通过该启动器停止。没有网关时，使用 `[bridge]` 的 world、model、topic_prefix、image_topic 和 gz_partition 启动。默认这些参数对应 1 号机场景。停止操作如下：
 
@@ -85,7 +85,7 @@ python3 -m unittest discover -s models/gimbals/two_axis_pod/ground_station/tests
 
 `.venv-linux` 是 Linux 网关与地面站共用的可重建本机环境，已被 Git 忽略，不随仓库归档；仓库归档的是环境检查、依赖列表和安装脚本。安装脚本优先使用系统 `python3-venv`，系统缺少 `ensurepip` 时自动使用已有 `uv`；两者都不可用或缺少 GStreamer/PyGObject 时，在 Debian/Ubuntu 上调用 `sudo apt-get` 安装基础系统包。NVIDIA 驱动或 `nvh264dec` 最终仍不可用时明确报错，不回退软件解码。`GIMBAL_PYTHON` 仅保留为开发或诊断时的高级覆盖入口，正常启动不需要设置。
 
-多机视频路径为 `/two_axis_pod_<aircraft_id>`。在 `config.ini` 设置 `aircraft_id`（默认 1）；`rtsp_mount` 是路径前缀，末尾自动追加 ID。各机共用 RTSP 8555，UDP 控制端口仍需配置为对应网关端口；配置示例见[网关说明](../controller/service/README.md#多机共享-rtsp)。命令行的 `--udp-port`、`--rtsp-port`、`--aircraft-id`、`--mount` 和 `--decoder` 仅用于临时覆盖配置，不是正常启动必需项。
+多机视频路径为 `/two_axis_pod_<aircraft_id>`。在 `config.ini` 设置 `aircraft_id`（默认 1）；`rtsp_mount` 是路径前缀，末尾自动追加 ID。各机共用 RTSP 8554，UDP 控制端口仍需配置为对应网关端口；配置示例见[网关说明](../controller/service/README.md#多机共享-rtsp)。命令行的 `--udp-port`、`--rtsp-port`、`--aircraft-id`、`--mount` 和 `--decoder` 仅用于临时覆盖配置，不是正常启动必需项。
 
 地面站按配置的 `aircraft_id` 核对当前网关 `hello.aircraft_id`，必须是相同的非负整数。尚未确认、缺失/非法 ID、ID 不符或连接超时时禁止所有控制（含停止、零速度、回零、跟踪和清故障），仅允许 ping、status、bye。身份不符时清除待重传控制，界面和日志显示期望 ID 与网关 ID；连接超时后仅收到 pong 或遥测不会恢复控制，须重新收到匹配 hello。GUI 与 `--selftest` 均使用相同校验，自检身份未确认时返回非零退出码。旧网关缺少 ID 时须升级网关，不能跳过校验。
 
@@ -96,7 +96,7 @@ Windows 入口使用 OpenCV wheel 自带的 FFmpeg 后端接收 RTSP，复用相
 默认 Windows 配置位于带注释的 `config.windows.ini`，连接飞机 1：
 
 - 指令/遥测：`udp://192.168.1.56:8770`
-- 视频：`rtsp://192.168.1.56:8555/two_axis_pod_1`
+- 视频：`rtsp://192.168.1.56:8554/two_axis_pod_1`
 - RTSP 默认使用 TCP；网关只允许 UDP 时传入 `--rtsp-transport udp`
 
 首次运行可双击 `setup_windows.cmd`，或在仓库根目录执行：

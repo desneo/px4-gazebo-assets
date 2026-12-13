@@ -63,7 +63,7 @@ trap stop INT TERM EXIT
 
 echo "分区：$GZ_PARTITION"
 echo "运行目录：$RUNDIR"
-echo "视频：RTSP rtsp://127.0.0.1:8554/aisheng_d65，${VIDEO_WIDTH}x${VIDEO_HEIGHT}@30，NVENC/NVDEC"
+echo "视频：RTSP rtsp://127.0.0.1:8554/aisheng_d65_1，${VIDEO_WIDTH}x${VIDEO_HEIGHT}@30，NVENC/NVDEC"
 if [[ -e /dev/dxg ]] && grep -qi microsoft /proc/sys/kernel/osrelease; then
   export GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"
   export MESA_D3D12_DEFAULT_ADAPTER_NAME="${MESA_D3D12_DEFAULT_ADAPTER_NAME:-NVIDIA}"
@@ -80,13 +80,13 @@ echo "Gazebo pid=$SIM_PID"
 sleep 4
 GZ_PARTITION="$GZ_PARTITION" "$PYTHON" "$MODEL_DIR/gateway/main.py" --control-port "$CONTROL_PORT" --video \
   --video-width "$VIDEO_WIDTH" --video-height "$VIDEO_HEIGHT" \
-  --rtsp-port 8554 --rtsp-mount /aisheng_d65 \
+  --rtsp-port 8554 --rtsp-mount /aisheng_d65_1 \
   --verbose \
   >"$RUNDIR/gateway.log" 2>&1 &
 GATEWAY_PID=$!
 echo "网关 pid=$GATEWAY_PID；日志：$RUNDIR/gateway.log"
 sleep 3
-gcs_args=(--rtsp-url "rtsp://127.0.0.1:8554/aisheng_d65" --control-port "$CONTROL_PORT")
+gcs_args=(--rtsp-url "rtsp://127.0.0.1:8554/aisheng_d65_1" --control-port "$CONTROL_PORT")
 [[ -n "$SNAPSHOT" ]] && gcs_args+=(--snapshot "$SNAPSHOT")
 AISHENG_D65_PYTHON="$PYTHON" bash "$MODEL_DIR/ground_station/run.sh" "${gcs_args[@]}" >"$RUNDIR/gcs.log" 2>&1 &
 GCS_PID=$!

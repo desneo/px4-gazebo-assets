@@ -1407,7 +1407,7 @@ def parse_args() -> argparse.Namespace:
                         help="发送二进制报文面板的默认目的 UDP 端口")
     parser.add_argument("--rtsp-url",
                         default=get("video", "rtsp_url",
-                                    "rtsp://127.0.0.1:8554/aisheng_d65"),
+                                    "rtsp://127.0.0.1:8554/aisheng_d65_1"),
                         help="固定 RTSP URL，广角/长焦共用")
     parser.add_argument("--lens", choices=("wide", "tele"),
                         default=get("session", "lens", "wide"),

@@ -269,7 +269,7 @@ def serve(port: int, bind: str = '127.0.0.1'):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='中科云台 RTSP 中继（网关自动启动）')
-    parser.add_argument('--port', type=int, default=8556)
+    parser.add_argument('--port', type=int, default=8554)
     parser.add_argument('--bind', default='127.0.0.1')
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:

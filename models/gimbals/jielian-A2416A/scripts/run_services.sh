@@ -11,7 +11,7 @@ fi
 cd "$model_dir"
 
 "$python_bin" -m video.rtsp_server --rtp-port 7001 --rtsp-port 8554 \
-  --mount /jielian_a2416a &
+  --mount /jielian_a2416a_1 &
 rtsp_pid=$!
 cleanup() {
   kill "$rtsp_pid" 2>/dev/null || true

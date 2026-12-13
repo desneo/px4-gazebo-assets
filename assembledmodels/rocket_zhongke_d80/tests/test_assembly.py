@@ -168,7 +168,7 @@ class AssemblyTests(unittest.TestCase):
                         '--aircraft-id', str(aircraft_id), '--world', 'shared_world',
                         '--target-name', 'xiaomotuo', '--target-name', 'xiaobianfu',
                         '--udp-bind', '127.0.0.1', '--udp-port', str(8879 + aircraft_id),
-                        '--rtsp-bind', '0.0.0.0', '--rtsp-port', str(8565 + aircraft_id),
+                        '--rtsp-bind', '0.0.0.0', '--rtsp-port', '8554',
                         '--rtsp-mount', f'/zhongke_d80_{aircraft_id}']
                 parser = __import__('argparse').ArgumentParser()
                 appearance.component_config.add_runtime_arguments(parser)
@@ -197,7 +197,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertNotEqual(configs[0]['config_hash'], configs[1]['config_hash'])
         self.assertEqual([c['model']['aircraft_id'] for c in configs], [1, 2])
         self.assertEqual([c['network']['udp_port'] for c in configs], [8880, 8881])
-        self.assertEqual([c['video']['rtsp_port'] for c in configs], [8566, 8567])
+        self.assertEqual([c['video']['rtsp_port'] for c in configs], [8554, 8554])
         self.assertEqual([c['video']['rtsp_mount'] for c in configs], ['/zhongke_d80_1', '/zhongke_d80_2'])
         self.assertTrue(all(c['demo']['world_name'] == 'shared_world' for c in configs))
 

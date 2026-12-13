@@ -49,6 +49,6 @@
    - 飞行检查脚本 `run_flight_check.sh` 应支持 `PX4_INSTANCE` 覆盖（或先停止旧 SITL 后重启验收）；视图渲染/截图脚本（如 `render_views.py`）必须在 `try/finally` 中清理自身启动的 headless `gz sim` 子进程，防止残留后台进程。
 4. **02 多机场景与 CJ 运行时集成（若需接入 `../PX4-Autopilot`）**：
    - 逐机话题前缀 `/uav_<id>/pod`；
-   - 逐机控制/二进制遥测端口 `8001 + id - 1`，原始二进制备用转发 `9000 + id - 1`，JSON 转发 `9100 + id - 1`，内部 RTP `7001 + id - 1`，RTSP `8554 + id - 1`（独立挂载 `/<model_name>`）；
+   - 逐机控制/二进制遥测端口 `8001 + id - 1`，原始二进制备用转发 `9000 + id - 1`，JSON 转发 `9100 + id - 1`，内部 RTP `7001 + id - 1`，RTSP 共享端口 `8554`（按路径后缀 `/<model_name>_<id>` 区分不同飞机）；
    - 同步在仓库根目录 `.gitignore` 中添加 `assembledmodels/rocket_<model_name>/runtime/`；
    - 完整的 `../PX4-Autopilot` 侧 02 场景与 `--simulink`（CJ）集成清单及回归验收见 [PX4 02 场景与 CJ 运行时集成规范](./px4-scenario02-integration.md)。

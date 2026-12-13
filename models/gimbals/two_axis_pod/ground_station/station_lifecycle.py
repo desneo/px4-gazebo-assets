@@ -152,7 +152,7 @@ def ensure_bridge(config, state_path):
     cwd = str(ROOT)
     pid_paths = []
     if record:
-        if (option(record["argv"], "--rtsp-port", "8555") != str(config["rtsp_port"])
+        if (option(record["argv"], "--rtsp-port", "8554") != str(config["rtsp_port"])
                 or option(record["argv"], "--mount", "/two_axis_pod") != config["rtsp_mount"]):
             raise RuntimeError("现有网关 RTSP 端口/路径与 Station 配置不一致，拒绝接管。")
         proc = Path(f"/proc/{record['pid']}")

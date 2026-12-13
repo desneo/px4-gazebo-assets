@@ -5,7 +5,7 @@
   [共享 RTSP 中继] 每路 udpsrc -> rtph264depay -> rtph264pay(pay0) -> 对应飞机路径
 - 每帧左下角烧录 32bit 二进制序号（8bit 魔数 0xA5 + 24bit 帧序号），
   客户端解码该序号并按服务端发送的 (序号 -> 采样时刻) 表计算端到端时延。
-- RTSP 挂载点默认 rtsp://<host>:8555/two_axis_pod_<aircraft_id>
+- RTSP 挂载点默认 rtsp://<host>:8554/two_axis_pod_<aircraft_id>
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ ENCODE_LAUNCH = (
 
 class VideoStreamer:
     def __init__(self, width: int, height: int, fps: int = 30,
-                 rtsp_port: int = 8555, mount: str = "/two_axis_pod_1",
+                 rtsp_port: int = 8554, mount: str = "/two_axis_pod_1",
                  bitrate_kbps: int = 8000, udp_port: int | None = None,
                  on_error=None):
         self.width = width

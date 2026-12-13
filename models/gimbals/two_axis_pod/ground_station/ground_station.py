@@ -107,7 +107,7 @@ FONT_CANDIDATES = [
 DEFAULT_CONFIG_VALUES = {
     "gimbal_host": "127.0.0.1",
     "udp_port": 8766,
-    "rtsp_port": 8555,
+    "rtsp_port": 8554,
     "rtsp_mount": "/two_axis_pod",
     "aircraft_id": 1,
     "display_scale": 0.5,

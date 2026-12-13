@@ -190,7 +190,7 @@ start_service px4 env PX4_SIM_MODEL=gz_rocket_two_axis_pod PX4_GZ_STANDALONE=1 \
 start_service bridge "$BRIDGE_PYTHON" -u "$PROJ/models/gimbals/two_axis_pod/controller/service/gimbal_bridge.py" \
   --world geographic_rocket_two_axis_pod --gimbal-model rocket_two_axis_pod \
   --topic-prefix /rocket_two_axis_pod --image-topic /rocket_two_axis_pod/image \
-  --udp-port 8770 --rtsp-port 8555 --aircraft-id "$AIRCRAFT_ID" --encoder nvenc
+  --udp-port 8770 --rtsp-port 8554 --aircraft-id "$AIRCRAFT_ID" --encoder nvenc
 if "$SHOW_GUI"; then
   start_service gui gz sim -g -v2
   SENSITIVITY="${GZ_VIEW_SENSITIVITY:-$SENSITIVITY}"
@@ -211,7 +211,7 @@ start_service flight "$FLIGHT_PYTHON" -u "$HERE/flight_patrol.py" --config "$CON
   --model-config "$GENERATED/parameters.json" --cycles "$CYCLES" --log "$RUN_DIR/flight_result.json"
 FLIGHT_PID="$LAST_PID"
 echo "实际往返飞行已启动，日志：$RUN_DIR/flight.log"
-echo "吊舱地面站：bash models/gimbals/two_axis_pod/ground_station/run.sh --udp-port 8770 --rtsp-port 8555 --aircraft-id $AIRCRAFT_ID --decoder nvdec"
+echo "吊舱地面站：bash models/gimbals/two_axis_pod/ground_station/run.sh --udp-port 8770 --rtsp-port 8554 --aircraft-id $AIRCRAFT_ID --decoder nvdec"
 echo "停止并降落：bash scenarios/geographic_rocket_two_axis_pod/stop.sh '$RUN_DIR'"
 while python3 "$HERE/process_state.py" live "$RUN_DIR/flight.pid"; do
   for service in gazebo px4 bridge; do

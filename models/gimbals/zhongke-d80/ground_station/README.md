@@ -6,19 +6,19 @@
 ./run.sh
 ```
 
-`./run.sh` 使用本目录默认 `config.ini`，默认连接 02 场景第一架飞机（UDP `8880`、RTSP `8566/zhongke_d80_1`），也可用 `./run.sh --station-config /绝对路径/config.ini` 指定配置。独立启动不需要仿真 `session.ini`，不会启动或接管仿真服务。
+`./run.sh` 使用本目录默认 `config.ini`，默认连接 02 场景第一架飞机（UDP `8880`、RTSP `8554/zhongke_d80_1`），也可用 `./run.sh --station-config /绝对路径/config.ini` 指定配置。独立启动不需要仿真 `session.ini`，不会启动或接管仿真服务。
 
 场景可直接通过命令行指定每架飞机的连接，不生成地面站INI或读取会话清单：
 
 ```bash
 ../.venv-zhongke-d80/bin/python ground_station/ground_station.py \
   --udp-host 127.0.0.1 --udp-port 8880 \
-  --rtsp-url rtsp://127.0.0.1:8566/zhongke_d80_1 --window-title '中科 D80 1'
+  --rtsp-url rtsp://127.0.0.1:8554/zhongke_d80_1 --window-title '中科 D80 1'
 ```
 
 上述命令在组件目录执行；专属虚拟环境位于组件上一级。`--udp-host`、`--udp-port`、`--rtsp-url` 和 `--window-title` 优先于地面站INI及显式会话的对应值，覆盖后统一校验。直接执行 Python 并使用这些选项时不创建会话清单；未显式指定 `--station-config` 时，JSON目的地址的界面编辑只在本进程生效，不改写默认 `config.ini`。`run.sh` 和组件演示原有会话管理接口继续可用。
 
-`config.ini` 的 `[connection]` 配置导引头IP、UDP端口、本地接收地址/端口、RTSP地址及性能INI路径。默认控制发往 `127.0.0.1:8880`，32字节遥测从同一设备端口返回地面站收发共用的socket。`local_port=0` 表示系统分配临时接收端口，启动日志输出实际端口；指定1～65535可固定本地端口。默认视频地址为 `rtsp://127.0.0.1:8566/zhongke_d80_1`。`[forward]` 的 JSON 默认端口为 9100，`[binary_forward]` 的原始帧默认端口为 9000。
+`config.ini` 的 `[connection]` 配置导引头IP、UDP端口、本地接收地址/端口、RTSP地址及性能INI路径。默认控制发往 `127.0.0.1:8880`，32字节遥测从同一设备端口返回地面站收发共用的socket。`local_port=0` 表示系统分配临时接收端口，启动日志输出实际端口；指定1～65535可固定本地端口。默认视频地址为 `rtsp://127.0.0.1:8554/zhongke_d80_1`。`[forward]` 的 JSON 默认端口为 9100，`[binary_forward]` 的原始帧默认端口为 9000。
 
 无参数 `./stop.sh` 停止本中科组件登记的所有活跃地面站，包含独立配置和显式会话启动的客户端。停止前同时核对PID、启动时刻及实际中科程序路径，仅向地面站PID发送信号；Gazebo、PX4、网关和其他模型的地面站继续运行。需要只停止一个客户端时，使用 `./stop.sh --station-config /绝对路径/config.ini` 或 `./stop.sh --session 会话名`。独立客户端的进程身份和故障日志保存在按配置绝对路径生成的 `runs/station_<hash>/`。
 

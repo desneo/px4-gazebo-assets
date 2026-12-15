@@ -87,7 +87,7 @@ class Gateway:
         self.manual_active = False
         self.zoom = 1
         self.osd_mode = "full"
-        self.active_lens = "wide"
+        self.active_lens = "tele"
         self.pending_lens: str | None = None
         self.rx_telemetry = 0
         self.tx_telemetry = 0
@@ -106,7 +106,7 @@ class Gateway:
         self.tele_image_topic = (
             args.tele_image_topic or f"{args.topic_prefix}/camera_tele")
         self.video_process = None
-        self.video_lens = "wide"
+        self.video_lens = "tele"
         self.rtsp_process = None
         if args.video:
             if not getattr(args, "external_rtsp", False):
@@ -117,9 +117,9 @@ class Gateway:
                     "--mount", args.rtsp_mount,
                 ]
                 self.rtsp_process = subprocess.Popen(rtsp_command, cwd=str(ROOT))
-            self._start_video("wide")
+            self._start_video("tele")
             print(f"RTSP 视频：rtsp://0.0.0.0:{args.rtsp_port}{args.rtsp_mount} "
-                  "（当前镜头：广角）", flush=True)
+                  "（当前镜头：长焦）", flush=True)
 
     def _start_video(self, lens: str) -> None:
         self._stop_video()

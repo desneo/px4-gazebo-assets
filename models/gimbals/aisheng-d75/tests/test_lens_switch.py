@@ -97,5 +97,15 @@ class LensSwitchTest(unittest.TestCase):
         self.assertEqual(gateway.active_lens, "wide")
 
 
+    def test_gateway_defaults_to_tele_lens(self):
+        src = (ROOT / "gateway/main.py").read_text(encoding="utf-8")
+        self.assertIn('self.active_lens = "tele"', src)
+        self.assertIn('self.video_lens = "tele"', src)
+        self.assertIn('self._start_video("tele")', src)
+        ctrl_src = (ROOT / "controller/src/gimbal_controller.cc").read_text(encoding="utf-8")
+        self.assertIn("const bool defaultTele = (sensorEntityTele_ != gz::sim::kNullEntity);", ctrl_src)
+        self.assertIn("SubscribeCamera(defaultTele);", ctrl_src)
+
+
 if __name__ == "__main__":
     unittest.main()

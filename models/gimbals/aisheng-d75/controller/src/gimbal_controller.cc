@@ -547,6 +547,16 @@ void GimbalController::Configure(
   if (cfg_.max_rate_dps > kMaxJointRateDps)
     gzwarn << "[two_axis] max_rate_dps=" << cfg_.max_rate_dps
            << " 超过机械轴上限，按 " << kMaxJointRateDps << " deg/s 限制\n";
+  const bool defaultTele = (sensorEntityTele_ != gz::sim::kNullEntity);
+  activeTele_.store(defaultTele);
+  if (defaultTele)
+  {
+    sensorEntity_ = sensorEntityTele_;
+    cameraHfov_ = cameraHfovTele_;
+    cameraNear_ = cameraNearTele_;
+    cameraFar_ = cameraFarTele_;
+    cfg_.sensor_rotation = sensorRotationTele_;
+  }
   cfg_.max_rate_dps = JointRateLimit(cfg_.max_rate_dps);
   cfg_.camera_hfov_rad = cameraHfov_;
   control_.Configure(cfg_);
@@ -610,7 +620,7 @@ void GimbalController::Configure(
     this->node_.Advertise<gz::msgs::StringMsg>(resultTopic_);
 
   configured_ = true;
-  SubscribeCamera(false);
+  SubscribeCamera(defaultTele);
   gzmsg << "[gimbal] 插件已配置: 模型=" << modelName << " 图像=" << imageTopicWide_
         << " 长焦图像=" << (sensorEntityTele_ == gz::sim::kNullEntity ?
           std::string("不可用") : imageTopicTele_)

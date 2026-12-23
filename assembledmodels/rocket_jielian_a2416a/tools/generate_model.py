@@ -63,7 +63,38 @@ def configuration() -> dict:
         raise ValueError("导引头顶部必须保持 z=+0.380 m")
     if not assembly["shoulder_start_z_m"] < assembly["mount_z_m"]:
         raise ValueError("肩部起点必须低于导引头安装面")
+    if "mount_pitch_deg" not in assembly:
+        raise ValueError("parameters.ini [assembly] 缺少 mount_pitch_deg")
+    assembly["mount_pitch_deg"] = validate_mount_pitch_deg(assembly["mount_pitch_deg"])
     return result
+
+
+def validate_mount_pitch_deg(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError("mount_pitch_deg 必须为有限数值")
+    angle = float(value)
+    if not 0.0 <= angle <= 90.0:
+        raise ValueError(f"mount_pitch_deg 必须位于 [0, 90] 度：{angle}")
+    return angle
+
+
+def seeker_mount_transform(assembly: dict, mount_pitch_deg: float) -> np.ndarray:
+    # 以导引头圆柱中心 (0, 0, mount_z_m + seeker_height_m/2) 为枢轴绕 +Y 倾斜安装。
+    angle = validate_mount_pitch_deg(mount_pitch_deg)
+    mount_z = float(assembly["mount_z_m"])
+    half_h = float(assembly["seeker_height_m"]) / 2.0
+    if math.isclose(angle, 90.0, abs_tol=1e-12):
+        matrix = np.eye(4)
+        matrix[2, 3] = mount_z
+        return matrix
+    tilt_rad = math.radians(90.0 - angle)
+    to_pivot = np.eye(4)
+    to_pivot[2, 3] = mount_z + half_h
+    rot = np.eye(4)
+    rot[:3, :3] = rotation((0.0, tilt_rad, 0.0))
+    from_pivot = np.eye(4)
+    from_pivot[2, 3] = -half_h
+    return to_pivot @ rot @ from_pivot
 
 
 def rotation(rpy):
@@ -188,9 +219,10 @@ def seeker_model():
     return ET.parse(path).getroot().find("model")
 
 
-def build_model() -> ET.Element:
+def build_model(mount_pitch_deg: float | None = None) -> ET.Element:
     config = configuration()
-    mount_z = config["assembly"]["mount_z_m"]
+    assembly = config["assembly"]
+    selected_pitch = assembly["mount_pitch_deg"] if mount_pitch_deg is None else validate_mount_pitch_deg(mount_pitch_deg)
     root = ET.Element("sdf", version="1.10")
     model = node(root, "model", name=NAME)
     node(model, "static", "true")
@@ -214,10 +246,9 @@ def build_model() -> ET.Element:
                 if uri.startswith("model://rocket_racing_quad/meshes/"):
                     mesh.find("uri").text = f"model://{NAME}/meshes/rocket_{uri.rsplit('/', 1)[1]}"
             destination.append(visual)
-    translate = np.eye(4)
-    translate[2, 3] = mount_z
+    mount_tf = seeker_mount_transform(assembly, selected_pitch)
     for source_link in seeker_model().findall("link"):
-        link_pose = translate @ transform(source_link.findtext("pose"))
+        link_pose = mount_tf @ transform(source_link.findtext("pose"))
         for source_visual in source_link.findall("visual"):
             visual = copy.deepcopy(source_visual)
             visual.set("name", f"seeker_{source_link.get('name')}_{source_visual.get('name')}")
@@ -304,7 +335,7 @@ def mesh_tools():
     return module
 
 
-def generate(output_dir: Path = ROOT) -> None:
+def generate(output_dir: Path = ROOT, *, mount_pitch_deg: float | None = None) -> None:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "meshes").mkdir(exist_ok=True)
@@ -314,7 +345,7 @@ def generate(output_dir: Path = ROOT) -> None:
         if uri.text.startswith("model://rocket_racing_quad/meshes/") and not uri.text.endswith("fuselage.stl"):
             source = ROCKET / uri.text.split("/", 3)[3]
             shutil.copy2(source, output_dir / "meshes" / f"rocket_{source.name}")
-    write_xml(output_dir / "model.sdf", build_model())
+    write_xml(output_dir / "model.sdf", build_model(mount_pitch_deg=mount_pitch_deg))
     write_xml(output_dir / "tests/world.sdf", build_world(close=False))
     write_xml(output_dir / "tests/closeup.sdf", build_world(close=True))
 
@@ -322,8 +353,9 @@ def generate(output_dir: Path = ROOT) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=ROOT)
+    parser.add_argument("--mount-pitch-deg", type=float, default=None)
     args = parser.parse_args()
-    generate(args.output_dir)
+    generate(args.output_dir, mount_pitch_deg=args.mount_pitch_deg)
     return 0
 
 

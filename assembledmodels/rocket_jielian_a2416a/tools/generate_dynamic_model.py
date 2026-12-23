@@ -42,7 +42,7 @@ def set_text(parent, tag, value):
     return element
 
 
-def settings(airframe_id=None, topic_prefix=None):
+def settings(airframe_id=None, topic_prefix=None, mount_pitch_deg=None):
     config = appearance.configuration()
     assembly = config["assembly"]
     source = ET.parse(ROCKET / "model.sdf").getroot()
@@ -57,6 +57,11 @@ def settings(airframe_id=None, topic_prefix=None):
     prefix = config["dynamic"]["topic_prefix"] if topic_prefix is None else topic_prefix
     if not isinstance(prefix, str) or not re.fullmatch(r"/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*", prefix):
         raise ValueError("topic_prefix 必须为无末尾斜线的绝对 Gazebo 话题")
+    selected_pitch = (
+        assembly["mount_pitch_deg"]
+        if mount_pitch_deg is None
+        else appearance.validate_mount_pitch_deg(mount_pitch_deg)
+    )
     defaults = json.loads((ROCKET / "parameters.json").read_text(encoding="utf-8"))
     return {
         "config": config,
@@ -70,6 +75,7 @@ def settings(airframe_id=None, topic_prefix=None):
         "airframe_id": selected_airframe,
         "topic_prefix": prefix,
         "mount_z_m": assembly["mount_z_m"],
+        "mount_pitch_deg": selected_pitch,
         "retained_body_length_m": assembly["mount_z_m"] - appearance.source_geometry()["min_z_m"],
     }
 
@@ -94,8 +100,10 @@ def build_model(config):
     if len(links) != 1 or links[0].get("name") != "seeker_link":
         raise ValueError("A2416A 基础模型必须只含 seeker_link")
     seeker_link = copy.deepcopy(links[0])
-    transform = appearance.transform(seeker_link.findtext("pose"))
-    transform[2, 3] += config["mount_z_m"]
+    mount_tf = appearance.seeker_mount_transform(
+        config["config"]["assembly"], config["mount_pitch_deg"]
+    )
+    transform = mount_tf @ appearance.transform(seeker_link.findtext("pose"))
     set_text(seeker_link, "pose", appearance.pose_text(transform))
     camera = seeker_link.find("sensor[@name='camera']")
     if camera is None:
@@ -133,7 +141,7 @@ def source_fingerprints():
             for path in paths if path.is_file()}
 
 
-def component_world():
+def component_world(mount_pitch_deg: float = 90.0):
     root = ET.parse(ROCKET / "tests/world.sdf").getroot()
     world = root.find("world")
     world.set("name", NAME + "_test")
@@ -141,11 +149,16 @@ def component_world():
     if include is None:
         raise ValueError("火箭自验证世界缺少基础模型 include")
     include.find("uri").text = f"model://{NAME}"
-    # 飞行验收使用固定飞机真值夹具。光轴初始沿 +Z，目标位于发射点上方；
+    # 飞行验收使用固定飞机真值夹具。90° 时位于发射点正上方 500 m，倾斜安装时位于初始光轴前方 500 m；
     # 该实体只用于检测/跟踪链路，不参与遮挡或外部场景集成。
     target = ET.SubElement(world, "model", name="target_aircraft")
     ET.SubElement(target, "static").text = "true"
-    ET.SubElement(target, "pose").text = "0 0 500 0 0 0"
+    if math.isclose(mount_pitch_deg, 90.0, abs_tol=1e-12):
+        target_pose = "0 0 500 0 0 0"
+    else:
+        alpha = math.radians(mount_pitch_deg)
+        target_pose = f"{500.0 * math.cos(alpha):.6f} 0 {500.0 * math.sin(alpha):.6f} 0 0 0"
+    ET.SubElement(target, "pose").text = target_pose
     link = ET.SubElement(target, "link", name="target_link")
     for tag in ("visual", "collision"):
         shape = ET.SubElement(link, tag, name=f"target_{tag}")
@@ -169,14 +182,14 @@ def model_config():
     return root
 
 
-def generate(output_dir, *, airframe_id=None, topic_prefix=None):
+def generate(output_dir, *, airframe_id=None, topic_prefix=None, mount_pitch_deg=None):
     output = Path(output_dir).resolve()
     if output == ROOT.resolve() or ROOT.resolve().is_relative_to(output) or output.is_relative_to((REPO / "models").resolve()):
         raise ValueError("动态输出不得覆盖静态装配或基础组件")
     before = source_fingerprints()
-    config = settings(airframe_id, topic_prefix)
+    config = settings(airframe_id, topic_prefix, mount_pitch_deg)
     root = build_model(config)
-    world = component_world()
+    world = component_world(config["mount_pitch_deg"])
     gravity = math.sqrt(sum(float(value) ** 2 for value in world.findtext("world/gravity").split()))
     hover = generic.hover_configuration(root.find("model"), config["px4_parameters"], gravity)
     reference = generic.px4_reference_configuration(
@@ -187,6 +200,15 @@ def generate(output_dir, *, airframe_id=None, topic_prefix=None):
                                           "Gazebo rocket with A2416A strapdown seeker")
     parameters = native.parameter_values(airframe_text)
     model = root.find("model")
+    seeker_link_el = model.find("link[@name='seeker_link']")
+    camera_sensor_el = seeker_link_el.find("sensor[@name='camera']")
+    cam_tf = (
+        appearance.transform(seeker_link_el.findtext("pose"))
+        @ appearance.transform(camera_sensor_el.findtext("pose"))
+    )
+    optical_axis_flu = [float(v) for v in cam_tf[:3, 0]]
+    camera_up_flu = [float(v) for v in cam_tf[:3, 2]]
+    camera_pose_flu_m = [float(v) for v in cam_tf[:3, 3]]
     manifest = {
         "model_name": NAME,
         "airframe_id": config["airframe_id"],
@@ -194,6 +216,10 @@ def generate(output_dir, *, airframe_id=None, topic_prefix=None):
         "image_topic": config["topic_prefix"] + "/image",
         "camera_info_topic": config["topic_prefix"] + "/camera_info",
         "mount_z_m": config["mount_z_m"],
+        "mount_pitch_deg": config["mount_pitch_deg"],
+        "camera_pose_flu_m": camera_pose_flu_m,
+        "optical_axis_flu": optical_axis_flu,
+        "camera_up_flu": camera_up_flu,
         "overall_length_m": config["config"]["assembly"]["overall_length_m"],
         "seeker_mass_kg": native.number(model.find("link[@name='seeker_link']/inertial/mass").text),
         "total_mass_kg": hover["total_mass_kg"],
@@ -241,9 +267,11 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "runtime" / NAME)
     parser.add_argument("--airframe-id", type=int)
     parser.add_argument("--topic-prefix")
+    parser.add_argument("--mount-pitch-deg", type=float, default=None)
     args = parser.parse_args()
     print(json.dumps(generate(args.output_dir, airframe_id=args.airframe_id,
-                              topic_prefix=args.topic_prefix), ensure_ascii=False, indent=2))
+                              topic_prefix=args.topic_prefix,
+                              mount_pitch_deg=args.mount_pitch_deg), ensure_ascii=False, indent=2))
     return 0
 
 

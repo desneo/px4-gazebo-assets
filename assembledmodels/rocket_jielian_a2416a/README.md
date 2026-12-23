@@ -37,7 +37,8 @@ python3 -m unittest tests/test_assembly.py -v
 python3 tools/generate_dynamic_model.py \
   --output-dir /tmp/rocket_jielian_a2416a \
   --airframe-id 4026 \
-  --topic-prefix /rocket_jielian_a2416a
+  --topic-prefix /rocket_jielian_a2416a \
+  --mount-pitch-deg 45
 ```
 
 生成器拒绝覆盖基础模型目录、当前静态装配目录和非法话题前缀。静态与动态生成均读取基础模型当前文件，生成期间会检查源文件指纹不变。

@@ -139,6 +139,41 @@ class AssemblyTest(unittest.TestCase):
         for prefix in ("relative", "/bad/", "/bad value"):
             with self.subTest(prefix=prefix), self.assertRaises(ValueError):
                 dynamic.settings(topic_prefix=prefix)
+        for bad_pitch in (-0.1, -10.0, 90.1, float("nan"), float("inf"), True):
+            with self.subTest(mount_pitch_deg=bad_pitch), self.assertRaises(ValueError):
+                dynamic.settings(mount_pitch_deg=bad_pitch)
+
+    def test_tilted_mount_pitch_overrides_pose_and_preserves_cg(self):
+        import math
+        base_cg = self.manifest["px4_reference"]["assembly_nominal_cg_flu_m"]
+        self.assertAlmostEqual(self.manifest["mount_pitch_deg"], 90.0, places=9)
+        self.assertAlmostEqual(self.manifest["optical_axis_flu"][0], 0.0, places=9)
+        self.assertAlmostEqual(self.manifest["optical_axis_flu"][2], 1.0, places=9)
+        self.assertAlmostEqual(self.manifest["camera_up_flu"][0], -1.0, places=9)
+        self.assertAlmostEqual(self.manifest["camera_up_flu"][2], 0.0, places=9)
+
+        for angle in (45.0, 20.0, 0.0):
+            with self.subTest(mount_pitch_deg=angle), tempfile.TemporaryDirectory(
+                prefix="rocket-jielian-pitch-"
+            ) as temporary:
+                output = Path(temporary) / dynamic.NAME
+                manifest = dynamic.generate(output, mount_pitch_deg=angle)
+                alpha = math.radians(angle)
+                self.assertAlmostEqual(manifest["mount_pitch_deg"], angle, places=9)
+                self.assertAlmostEqual(manifest["optical_axis_flu"][0], math.cos(alpha), places=9)
+                self.assertAlmostEqual(manifest["optical_axis_flu"][1], 0.0, places=9)
+                self.assertAlmostEqual(manifest["optical_axis_flu"][2], math.sin(alpha), places=9)
+                self.assertAlmostEqual(manifest["camera_up_flu"][0], -math.sin(alpha), places=9)
+                self.assertAlmostEqual(manifest["camera_up_flu"][1], 0.0, places=9)
+                self.assertAlmostEqual(manifest["camera_up_flu"][2], math.cos(alpha), places=9)
+                # 方案 1B 绕圆柱中心旋转，导引头质心及整机名义重心不变。
+                cg = manifest["px4_reference"]["assembly_nominal_cg_flu_m"]
+                for axis in range(3):
+                    self.assertAlmostEqual(cg[axis], base_cg[axis], places=9)
+                # 相机光心精确位于 (0.0315*cos(α), 0, 0.35 + 0.0315*sin(α))。
+                self.assertAlmostEqual(manifest["camera_pose_flu_m"][0], 0.0315 * math.cos(alpha), places=6)
+                self.assertAlmostEqual(manifest["camera_pose_flu_m"][1], 0.0, places=9)
+                self.assertAlmostEqual(manifest["camera_pose_flu_m"][2], 0.350 + 0.0315 * math.sin(alpha), places=6)
 
 
 if __name__ == "__main__":

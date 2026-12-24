@@ -1,0 +1,297 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.9">
+  <model name="rocket_hf_2603">
+    <static>true</static>
+    <link name="appearance_link">
+      <visual name="rocket_base_link_fuselage_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_hf_2603/meshes/fuselage_cut.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0 0 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_base_link_tail_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/tail.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0 0 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_base_link_tail_fins_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/tail_fins.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0 0 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_0_nacelle_0_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/nacelle.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0.2086 -0.2086 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_0_motor_shaft_0_visual">
+        <pose>0.2086 -0.2086 -0.048 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.006</radius>
+            <length>0.006000000000000005</length>
+          </cylinder>
+        </geometry>
+      </visual>
+      <visual name="rocket_rotor_0_rotor_0_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/propeller_10in.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0.2086 -0.2086 -0.065 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_1_nacelle_1_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/nacelle.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>-0.2086 0.2086 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_1_motor_shaft_1_visual">
+        <pose>-0.2086 0.2086 -0.048 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.006</radius>
+            <length>0.006000000000000005</length>
+          </cylinder>
+        </geometry>
+      </visual>
+      <visual name="rocket_rotor_1_rotor_1_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/propeller_10in.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>-0.2086 0.2086 -0.065 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_2_nacelle_2_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/nacelle.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0.2086 0.2086 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_2_motor_shaft_2_visual">
+        <pose>0.2086 0.2086 -0.048 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.006</radius>
+            <length>0.006000000000000005</length>
+          </cylinder>
+        </geometry>
+      </visual>
+      <visual name="rocket_rotor_2_rotor_2_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/propeller_10in.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>0.2086 0.2086 -0.065 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_3_nacelle_3_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/nacelle.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>-0.2086 -0.2086 0 0 -0 0</pose>
+      </visual>
+      <visual name="rocket_nacelle_3_motor_shaft_3_visual">
+        <pose>-0.2086 -0.2086 -0.048 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.006</radius>
+            <length>0.006000000000000005</length>
+          </cylinder>
+        </geometry>
+      </visual>
+      <visual name="rocket_rotor_3_rotor_3_visual">
+        <geometry>
+          <mesh>
+            <uri>model://rocket_racing_quad/meshes/propeller_10in.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.16 0.18 0.21 1</ambient>
+          <diffuse>0.24 0.29 0.34 1</diffuse>
+        </material>
+        <pose>-0.2086 -0.2086 -0.065 0 -0 0</pose>
+      </visual>
+      <visual name="pod_mount_link_base_collar_visual">
+        <pose>0 0 0.28 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://hf-2603/meshes/base_collar.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>.36 .35 .33 1</ambient>
+          <diffuse>.36 .35 .33 1</diffuse>
+          <specular>.50 .50 .48 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_mount_link_housing_shell_visual">
+        <pose>0 0 0.28 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://hf-2603/meshes/housing_shell.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>.60 .58 .53 1</ambient>
+          <diffuse>.60 .58 .53 1</diffuse>
+          <specular>.55 .55 .52 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_mount_link_optical_dome_visual">
+        <pose>0 0 0.28 0 -0 0</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <mesh>
+            <uri>model://hf-2603/meshes/optical_dome.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>.74 .85 .95 .26</ambient>
+          <diffuse>.74 .85 .95 .26</diffuse>
+          <specular>.95 .98 1.0 .80</specular>
+        </material>
+      </visual>
+      <visual name="pod_yaw_arm_link_yaw_yoke_base_visual">
+        <pose>0 0 0.331 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.022</radius>
+            <length>0.006</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>.18 .19 .21 1</ambient>
+          <diffuse>.18 .19 .21 1</diffuse>
+          <specular>.35 .35 .35 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_yaw_arm_link_yaw_yoke_left_visual">
+        <pose>0 0.02 0.342 0 -0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.022</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>.18 .19 .21 1</ambient>
+          <diffuse>.18 .19 .21 1</diffuse>
+          <specular>.35 .35 .35 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_yaw_arm_link_yaw_yoke_right_visual">
+        <pose>0 -0.02 0.342 0 -0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.022</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>.18 .19 .21 1</ambient>
+          <diffuse>.18 .19 .21 1</diffuse>
+          <specular>.35 .35 .35 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_camera_link_camera_barrel_visual">
+        <pose>0 0 0.345 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://hf-2603/meshes/camera_barrel.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>.11 .12 .14 1</ambient>
+          <diffuse>.11 .12 .14 1</diffuse>
+          <specular>.45 .45 .50 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_camera_link_lens_bezel_visual">
+        <pose>0 0 0.3675 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0135</radius>
+            <length>0.003</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>.22 .24 .28 1</ambient>
+          <diffuse>.22 .24 .28 1</diffuse>
+          <specular>.55 .55 .60 1</specular>
+        </material>
+      </visual>
+      <visual name="pod_camera_link_lens_glass_visual">
+        <pose>0 0 0.3691 0 -0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0105</radius>
+            <length>0.0012</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>.10 .36 .56 1</ambient>
+          <diffuse>.10 .36 .56 1</diffuse>
+          <specular>.85 .92 1.0 1</specular>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

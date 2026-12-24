@@ -1,0 +1,78 @@
+{
+  "housing_diameter_m": 0.06,
+  "overall_height_m": 0.1,
+  "body_height_m": 0.079,
+  "flange_thickness_m": 0.008,
+  "spigot_diameter_m": 0.057,
+  "dome_radius_m": 0.035,
+  "dome_center_z_m": 0.065,
+  "camera_diameter_m": 0.038,
+  "camera_center_m": [
+    0.0,
+    0.0,
+    0.065
+  ],
+  "mass_kg": 0.35,
+  "mass_distribution": "parametric_shell_and_two_axis_gimbal",
+  "kinematics": {
+    "yaw_origin_m": [
+      0.0,
+      0.0,
+      0.065
+    ],
+    "yaw_axis": [
+      1,
+      0,
+      0
+    ],
+    "pitch_axis": [
+      0,
+      -1,
+      0
+    ]
+  },
+  "yaw_limits_deg": [
+    -13,
+    13
+  ],
+  "pitch_limits_deg": [
+    -13,
+    13
+  ],
+  "max_rate_dps": 30,
+  "max_acc_dps2": 160,
+  "servo_kp": 4,
+  "truth_max_range_m": 500,
+  "truth_target_names": [
+    "target_aircraft",
+    "target_aircraft_2"
+  ],
+  "los_observer_cg_model": [
+    0,
+    0,
+    0
+  ],
+  "protocol_image": {
+    "width": 2448,
+    "height": 2048,
+    "fps": 50
+  },
+  "camera": {
+    "width": 1224,
+    "height": 1024,
+    "fps": 25,
+    "hfov_deg": 10.0,
+    "near_m": 0.005,
+    "far_m": 30000,
+    "sensor_offset_m": [
+      0.0,
+      0.0,
+      0.036
+    ],
+    "sensor_rpy_rad": [
+      0.0,
+      -1.5707963267948966,
+      0.0
+    ]
+  }
+}

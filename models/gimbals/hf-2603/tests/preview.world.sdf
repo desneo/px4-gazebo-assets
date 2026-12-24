@@ -1,0 +1,531 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.9">
+  <world name="hf_2603_preview">
+    <gravity>0 0 -9.8</gravity>
+    <physics type="ode">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics" />
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands" />
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster" />
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <scene>
+      <ambient>.68 .68 .68 1</ambient>
+      <background>.82 .87 .93 1</background>
+      <grid>false</grid>
+      <shadows>true</shadows>
+    </scene>
+    <gui fullscreen="false">
+      <plugin filename="MinimalScene" name="3D View">
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <camera_pose>0.26 -0.26 1.62 0 0.28 2.356</camera_pose>
+        <camera_clip>
+          <near>0.005</near>
+          <far>100.0</far>
+        </camera_clip>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager" />
+      <plugin filename="InteractiveViewControl" name="Interactive view control" />
+      <plugin filename="CameraTracking" name="Camera Tracking" />
+      <plugin filename="EntityTree" name="Entity tree" />
+      <plugin filename="WorldControl" name="World control" />
+    </gui>
+    <light name="sun" type="directional">
+      <pose>0 0 5 0 0 0</pose>
+      <diffuse>.88 .88 .88 1</diffuse>
+      <specular>.35 .35 .35 1</specular>
+      <direction>-.4 .5 -1</direction>
+    </light>
+    <model name="ground">
+      <static>true</static>
+      <link name="link">
+        <visual name="ground_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>40 40</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>.40 .42 .45 1</ambient>
+            <diffuse>.40 .42 .45 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="seeker_pedestal">
+      <static>true</static>
+      <link name="link">
+        <visual name="post_visual">
+          <pose>0 0 .73 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.12 .12 1.46</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.30 .32 .35 1</ambient>
+            <diffuse>.30 .32 .35 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="target_aircraft">
+      <static>true</static>
+      <pose>0.25 0.20 11.46 0 0 0</pose>
+      <link name="link">
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.55 .14 .14</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.95 .35 .05 1</ambient>
+            <diffuse>.95 .35 .05 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="wing_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.18 .76 .04</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.92 .92 .92 1</ambient>
+            <diffuse>.92 .92 .92 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="tail_visual">
+          <pose>-.26 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.14 .26 .04</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.95 .35 .05 1</ambient>
+            <diffuse>.95 .35 .05 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="nose_visual">
+          <pose>.30 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.10 .09 .09</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.95 .95 .95 1</ambient>
+            <diffuse>.95 .95 .95 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="target_aircraft_2">
+      <static>true</static>
+      <pose>-0.30 -0.25 11.46 0 0 0</pose>
+      <link name="link">
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.55 .14 .14</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.10 .55 .95 1</ambient>
+            <diffuse>.10 .55 .95 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="wing_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.18 .76 .04</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.92 .92 .92 1</ambient>
+            <diffuse>.92 .92 .92 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="tail_visual">
+          <pose>-.26 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.14 .26 .04</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.10 .55 .95 1</ambient>
+            <diffuse>.10 .55 .95 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="nose_visual">
+          <pose>.30 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.10 .09 .09</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.95 .95 .95 1</ambient>
+            <diffuse>.95 .95 .95 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="overview">
+      <static>true</static>
+      <pose>0.22 -0.22 1.63 0 0.32 2.356</pose>
+      <link name="link">
+        <sensor name="overview" type="camera">
+          <pose>0 0 0 0 0 0</pose>
+          <always_on>true</always_on>
+          <update_rate>10</update_rate>
+          <topic>/hf_2603/overview</topic>
+          <camera>
+            <horizontal_fov>0.645771823238</horizontal_fov>
+            <image>
+              <width>960</width>
+              <height>720</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.005</near>
+              <far>100</far>
+            </clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>
+    <model name="HF_2603_LOCATION_MARKER">
+      <static>true</static>
+      <pose>-0.08 -0.22 1.52 0 0 0</pose>
+      <link name="link">
+        <visual name="shaft_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>.016 .16 .016</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>1 .35 .02 1</ambient>
+            <diffuse>1 .35 .02 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="arrowhead_visual">
+          <pose>0 .12 0 -1.5707963267948966 0 0</pose>
+          <geometry>
+            <cone>
+              <radius>.036</radius>
+              <length>.085</length>
+            </cone>
+          </geometry>
+          <material>
+            <ambient>1 .35 .02 1</ambient>
+            <diffuse>1 .35 .02 1</diffuse>
+            <specular>.45 .45 .45 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="HF_2603">
+      <self_collide>false</self_collide>
+      <link name="mount_link">
+        <pose>0 0 0 0 0 0</pose>
+        <inertial>
+          <pose>0 0 0.044 0 0 0</pose>
+          <mass>0.217</mass>
+          <inertia>
+            <ixx>0.000188862333333</ixx>
+            <iyy>0.000188862333333</iyy>
+            <izz>9.765e-05</izz>
+            <ixy>0</ixy>
+            <ixz>0</ixz>
+            <iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <visual name="base_collar_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>model://hf-2603/meshes/base_collar.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>.36 .35 .33 1</ambient>
+            <diffuse>.36 .35 .33 1</diffuse>
+            <specular>.50 .50 .48 1</specular>
+          </material>
+        </visual>
+        <visual name="housing_shell_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>model://hf-2603/meshes/housing_shell.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>.60 .58 .53 1</ambient>
+            <diffuse>.60 .58 .53 1</diffuse>
+            <specular>.55 .55 .52 1</specular>
+          </material>
+        </visual>
+        <visual name="optical_dome_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry>
+            <mesh>
+              <uri>model://hf-2603/meshes/optical_dome.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>.74 .85 .95 .26</ambient>
+            <diffuse>.74 .85 .95 .26</diffuse>
+            <specular>.95 .98 1.0 .80</specular>
+          </material>
+        </visual>
+        <collision name="housing_collision">
+          <pose>0 0 0.044 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.03</radius>
+              <length>0.088</length>
+            </cylinder>
+          </geometry>
+        </collision>
+      </link>
+      <link name="yaw_arm_link">
+        <pose>0 0 0.065 0 0 0</pose>
+        <inertial>
+          <pose>0 0 -0.004 0 0 0</pose>
+          <mass>0.056</mass>
+          <inertia>
+            <ixx>1.08416e-05</ixx>
+            <iyy>1.08416e-05</iyy>
+            <izz>1.08416e-05</izz>
+            <ixy>0</ixy>
+            <ixz>0</ixz>
+            <iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <visual name="yaw_yoke_base_visual">
+          <pose>0 0 -0.014 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.022</radius>
+              <length>0.006</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>.18 .19 .21 1</ambient>
+            <diffuse>.18 .19 .21 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="yaw_yoke_left_visual">
+          <pose>0 0.020 -0.003 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.006 0.004 0.022</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.18 .19 .21 1</ambient>
+            <diffuse>.18 .19 .21 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <visual name="yaw_yoke_right_visual">
+          <pose>0 -0.020 -0.003 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.006 0.004 0.022</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>.18 .19 .21 1</ambient>
+            <diffuse>.18 .19 .21 1</diffuse>
+            <specular>.35 .35 .35 1</specular>
+          </material>
+        </visual>
+        <collision name="yaw_arm_collision">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <sphere>
+              <radius>0.015</radius>
+            </sphere>
+          </geometry>
+        </collision>
+      </link>
+      <link name="camera_link">
+        <pose>0 0 0.065 0 0 0</pose>
+        <inertial>
+          <pose>0 0 0.004 0 0 0</pose>
+          <mass>0.077</mass>
+          <inertia>
+            <ixx>1.11188e-05</ixx>
+            <iyy>1.11188e-05</iyy>
+            <izz>1.11188e-05</izz>
+            <ixy>0</ixy>
+            <ixz>0</ixz>
+            <iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <visual name="camera_barrel_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>model://hf-2603/meshes/camera_barrel.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>.11 .12 .14 1</ambient>
+            <diffuse>.11 .12 .14 1</diffuse>
+            <specular>.45 .45 .50 1</specular>
+          </material>
+        </visual>
+        <visual name="lens_bezel_visual">
+          <pose>0 0 0.0225 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.0135</radius>
+              <length>0.003</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>.22 .24 .28 1</ambient>
+            <diffuse>.22 .24 .28 1</diffuse>
+            <specular>.55 .55 .60 1</specular>
+          </material>
+        </visual>
+        <visual name="lens_glass_visual">
+          <pose>0 0 0.0241 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.0105</radius>
+              <length>0.0012</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>.10 .36 .56 1</ambient>
+            <diffuse>.10 .36 .56 1</diffuse>
+            <specular>.85 .92 1.0 1</specular>
+          </material>
+        </visual>
+        <collision name="camera_collision">
+          <pose>0 0 0.004 0 0 0</pose>
+          <geometry>
+            <sphere>
+              <radius>0.016</radius>
+            </sphere>
+          </geometry>
+        </collision>
+        <sensor name="camera" type="camera">
+          <pose>0 0 0.036 0 -1.57079632679 0</pose>
+          <always_on>true</always_on>
+          <update_rate>25</update_rate>
+          <topic>/hf_2603/camera</topic>
+          <camera>
+            <horizontal_fov>0.174532925199</horizontal_fov>
+            <image>
+              <width>1224</width>
+              <height>1024</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.005</near>
+              <far>30000</far>
+            </clip>
+          </camera>
+        </sensor>
+      </link>
+      <joint name="yaw_joint" type="revolute">
+        <parent>mount_link</parent>
+        <child>yaw_arm_link</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>1 0 0</xyz>
+          <limit>
+            <lower>-0.226892802759</lower>
+            <upper>0.226892802759</upper>
+            <effort>5</effort>
+            <velocity>0.523598775598</velocity>
+          </limit>
+          <dynamics>
+            <damping>0.08</damping>
+          </dynamics>
+        </axis>
+      </joint>
+      <joint name="pitch_joint" type="revolute">
+        <parent>yaw_arm_link</parent>
+        <child>camera_link</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 -1 0</xyz>
+          <limit>
+            <lower>-0.226892802759</lower>
+            <upper>0.226892802759</upper>
+            <effort>5</effort>
+            <velocity>0.523598775598</velocity>
+          </limit>
+          <dynamics>
+            <damping>0.08</damping>
+          </dynamics>
+        </axis>
+      </joint>
+      <plugin filename="gz-hf-2603-controller" name="hf_2603::GimbalController">
+        <yaw_joint>yaw_joint</yaw_joint>
+        <pitch_joint>pitch_joint</pitch_joint>
+        <mount_link>mount_link</mount_link>
+        <camera_link>camera_link</camera_link>
+        <camera_sensor>camera</camera_sensor>
+        <mount_mode>upright</mount_mode>
+        <command_topic>/hf_2603/command</command_topic>
+        <telemetry_topic>/hf_2603/telemetry</telemetry_topic>
+        <command_result_topic>/hf_2603/command_result</command_result_topic>
+        <image_topic>/hf_2603/camera</image_topic>
+        <control_rate>100</control_rate>
+        <tracking_backend>sim_truth</tracking_backend>
+        <telemetry_config>model://hf-2603/controller/service/telemetry.json</telemetry_config>
+        <max_rate_dps>30</max_rate_dps>
+        <max_acc_dps2>160</max_acc_dps2>
+        <servo_kp>4</servo_kp>
+        <yaw_min_deg>-13</yaw_min_deg>
+        <yaw_max_deg>13</yaw_max_deg>
+        <pitch_min_deg>-13</pitch_min_deg>
+        <pitch_max_deg>13</pitch_max_deg>
+        <truth_max_range_m>500</truth_max_range_m>
+        <los_observer_cg_model>0 0 0</los_observer_cg_model>
+        <sim_truth_target_name>target_aircraft</sim_truth_target_name>
+        <sim_truth_target_name>target_aircraft_2</sim_truth_target_name>
+      </plugin>
+      <pose>0 0 1.46 0 0 0</pose>
+      <joint name="world_mount" type="fixed">
+        <parent>world</parent>
+        <child>mount_link</child>
+      </joint>
+    </model>
+  </world>
+</sdf>

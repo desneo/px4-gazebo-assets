@@ -6,6 +6,7 @@ assembledmodels/rocket_two_axis_pod/runtime/
 assembledmodels/rocket_aisheng_d75/runtime/
 assembledmodels/rocket_aisheng_d65/runtime/
 assembledmodels/rocket_zhongke_d80/runtime/
+assembledmodels/rocket_hf_2603/runtime/
 
 # spec-kit 产物不入库
 .specify/
@@ -14,6 +15,7 @@ specs/
 models/gimbals/two_axis_pod/controller/build/
 models/gimbals/aisheng-d75/controller/build/
 models/gimbals/aisheng-d65/controller/build/
+models/gimbals/hf-2603/controller/build/
 .venv-windows/
 .venv-linux/
 .opencode
